@@ -161,7 +161,7 @@
   function reach(p, look) {
     const k = look.size || 1;
     if (p.kind === "small") return 5 * k;
-    if (p.kind === "big") return 7.5 * k;
+    if (p.kind === "big" || p.kind === "knot") return 7.5 * k;
     if (p.kind === "medal") return look.medal === "miraculous" ? 10.5 : 12;
     return 0;
   }
@@ -264,8 +264,9 @@
         '<stop offset="1" style="stop-color:color-mix(in srgb, var(--bead) ' + (100 - mat.dark) + '%, black)"/>' +
         "</radialGradient></defs>";
     }
-    h += '<circle class="chain" cx="' + d.loopCx + '" cy="' + d.loopCy + '" r="' + d.loopR + '"/>' +
-      '<line class="chain" x1="' + d.strand[0] + '" y1="' + d.strand[1] + '" x2="' + d.strand[0] + '" y2="' + d.strand[2] + '"/>';
+    // A list of one's own prayers has no beads: no loop, no strand.
+    if (d.ring !== false) h += '<circle class="chain" cx="' + d.loopCx + '" cy="' + d.loopCy + '" r="' + d.loopR + '"/>';
+    if (d.strand) h += '<line class="chain" x1="' + d.strand[0] + '" y1="' + d.strand[1] + '" x2="' + d.strand[0] + '" y2="' + d.strand[2] + '"/>';
     // The chain first, so its mark sits under the beads at either end of it.
     /** @type {Record<string, any>} */
     const byId = {};
@@ -282,13 +283,14 @@
     });
     d.spots.forEach(function (/** @type {any} */ p) {
       const id = esc(p.id);
-      if (p.kind === "small" || p.kind === "big") {
+      if (p.kind === "small" || p.kind === "big" || p.kind === "knot") {
         const r = r1((p.kind === "small" ? 5 : 7.5) * k);
         h += '<g class="bead round" data-bead="' + id + '">' +
           '<circle class="glow" cx="' + p.x + '" cy="' + p.y + '" r="' + r1(r + 9) + '"/>' +
           '<circle class="halo" cx="' + p.x + '" cy="' + p.y + '" r="' + r1(r + 4.5) + '"/>' +
           '<circle class="dot" cx="' + p.x + '" cy="' + p.y + '" r="' + r + '"/>';
-        if (look.style === "knots") {
+        // A knot of a prayer rope always shows its crossing, whatever it is made of.
+        if (look.style === "knots" || p.kind === "knot") {
           const q = r1(r * 0.55);
           h += '<path class="knot" d="M' + r1(p.x - q) + " " + r1(p.y - q) + "L" + r1(p.x + q) + " " + r1(p.y + q) + "M" + r1(p.x + q) + " " + r1(p.y - q) + "L" + r1(p.x - q) + " " + r1(p.y + q) + '"/>';
         }

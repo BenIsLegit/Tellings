@@ -10,8 +10,16 @@
 //! - five sets of ten small beads, with one big bead between sets
 //!
 //! The numbers below are the first video's, unchanged (`prototype/core.js`).
+//!
+//! A prayer rope (a komboskini, or chotki) is a loop of 33 knots, joined at a
+//! knotted cross that often ends in a tassel. Checked on 2026-11-21 against the
+//! pages of two Orthodox parishes: Saint George Greek Orthodox Cathedral,
+//! Greenville, SC (Greek Orthodox Archdiocese of America), and Saint John the
+//! Evangelist Orthodox Church, Beaver Falls, PA. Ropes of 50 and 100 knots,
+//! and ropes with a bead every so many knots, also exist. Only the plain
+//! 33-knot rope is drawn so far.
 
-use crate::setup::{BeadKind, Direction};
+use crate::setup::{BeadKind, Devotion, Direction};
 use serde::Serialize;
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq)]
@@ -23,6 +31,8 @@ pub enum SpotKind {
     /// A stretch of chain with no bead, where the Glory Be is said.
     Gap,
     Medal,
+    /// One knot of a prayer rope.
+    Knot,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -46,8 +56,10 @@ pub struct Drawing {
     pub loop_cx: f32,
     pub loop_cy: f32,
     pub loop_r: f32,
-    /// The strand from the medal down to the cross: x, top y, bottom y.
-    pub strand: [f32; 3],
+    /// Whether the loop itself is drawn, as a chain or a cord. False when there are no beads.
+    pub ring: bool,
+    /// The strand from the loop down to the cross: x, top y, bottom y. None when nothing hangs below.
+    pub strand: Option<[f32; 3]>,
     pub spots: Vec<Spot>,
 }
 
@@ -57,15 +69,58 @@ const R: f32 = 135.0;
 const U_SMALL: f32 = 1.0;
 const U_BIG: f32 = 1.8;
 const U_MEDAL: f32 = 2.2;
+/// The drawing area every kind of beads shares, so a picture or a name in the
+/// loop sits in the same kind of place whatever is drawn around it.
+const VIEW_BOX: [f32; 4] = [30.0, 10.0, 300.0, 478.0];
+
+/// The knots on a prayer rope.
+pub const ROPE_KNOTS: u32 = 33;
 
 fn round1(v: f64) -> f32 {
     ((v * 10.0).round() / 10.0) as f32
 }
 
-pub fn drawing(kind: BeadKind, direction: Direction) -> Drawing {
-    match kind {
-        BeadKind::FiveDecadeRosary => five_decade(direction),
+/// The beads a prayer is said on. Each devotion brings its own.
+pub fn drawing(devotion: Devotion, kind: BeadKind, direction: Direction) -> Drawing {
+    match devotion {
+        Devotion::Rosary => match kind {
+            BeadKind::FiveDecadeRosary => five_decade(direction),
+        },
+        Devotion::JesusPrayer => prayer_rope(ROPE_KNOTS, direction),
+        Devotion::Own => no_beads(),
     }
+}
+
+/// A loop of knots joined at a knotted cross, which hangs just below it. You
+/// start at the cross and go round, one knot for each prayer, back to the cross.
+fn prayer_rope(knots: u32, direction: Direction) -> Drawing {
+    // The loop sits lower than the rosary's, since nothing but the cross hangs
+    // below it, so the whole rope is in the middle of the drawing area.
+    let cy = 215.0_f64;
+    let r = R as f64;
+    // Where the rope meets the cross there is a little more cord than between two knots.
+    let join = 2.0_f64;
+    let deg = 360.0 / (knots as f64 + join);
+    let side = if direction == Direction::RightFirst { 1.0 } else { -1.0 };
+    let at = |u: f64| -> (f32, f32) {
+        let a = (90.0 - u * deg).to_radians();
+        (round1(CX as f64 + side * r * a.cos()), round1(cy + r * a.sin()))
+    };
+    let bottom = (cy + r) as f32;
+    let cross_y = bottom + 39.0;
+    let mut spots = Vec::with_capacity(knots as usize + 1);
+    spots.push(Spot { id: "cross".into(), kind: SpotKind::Cross, x: CX, y: cross_y, between: None });
+    for k in 1..=knots {
+        let (x, y) = at(join / 2.0 + 0.5 + (k - 1) as f64);
+        spots.push(Spot { id: format!("k{k}"), kind: SpotKind::Knot, x, y, between: None });
+    }
+    Drawing { view_box: VIEW_BOX, loop_cx: CX, loop_cy: cy as f32, loop_r: R, ring: true, strand: Some([CX, bottom, cross_y - 29.0]), spots }
+}
+
+/// Nothing to hold: a list of prayers said in order. The loop's place is kept,
+/// in the middle, for a picture or the name of the part.
+fn no_beads() -> Drawing {
+    Drawing { view_box: VIEW_BOX, loop_cx: CX, loop_cy: VIEW_BOX[1] + VIEW_BOX[3] / 2.0, loop_r: R, ring: false, strand: None, spots: Vec::new() }
 }
 
 fn five_decade(direction: Direction) -> Drawing {
@@ -119,12 +174,12 @@ fn five_decade(direction: Direction) -> Drawing {
         });
     }
 
-    Drawing { view_box: [30.0, 10.0, 300.0, 478.0], loop_cx: CX, loop_cy: CY, loop_r: R, strand: [CX, 295.0, 418.0], spots }
+    Drawing { view_box: VIEW_BOX, loop_cx: CX, loop_cy: CY, loop_r: R, ring: true, strand: Some([CX, 295.0, 418.0]), spots }
 }
 
-/// True for any id a five-decade rosary uses.
+/// True for any id a five-decade rosary or a prayer rope uses.
 pub fn is_bead_id(id: &str) -> bool {
-    five_decade(Direction::RightFirst).spots.iter().any(|s| s.id == id)
+    five_decade(Direction::RightFirst).spots.iter().chain(prayer_rope(ROPE_KNOTS, Direction::RightFirst).spots.iter()).any(|s| s.id == id)
 }
 
 #[cfg(test)]
@@ -132,7 +187,62 @@ mod tests {
     use super::*;
 
     fn rosary() -> Drawing {
-        drawing(BeadKind::FiveDecadeRosary, Direction::RightFirst)
+        drawing(Devotion::Rosary, BeadKind::FiveDecadeRosary, Direction::RightFirst)
+    }
+
+    fn rope() -> Drawing {
+        drawing(Devotion::JesusPrayer, BeadKind::FiveDecadeRosary, Direction::RightFirst)
+    }
+
+    #[test]
+    fn a_prayer_rope_is_33_knots_and_a_cross() {
+        let d = rope();
+        let knots: Vec<&Spot> = d.spots.iter().filter(|s| s.kind == SpotKind::Knot).collect();
+        assert_eq!(knots.len(), 33, "33 knots, for the 33 years of Christ's life");
+        assert_eq!(d.spots.iter().filter(|s| s.kind == SpotKind::Cross).count(), 1);
+        assert_eq!(d.spots.len(), 34, "no beads, no medal, no chain to pray on: knots and the cross");
+        let ids: Vec<&str> = knots.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids[0], "k1");
+        assert_eq!(ids[32], "k33");
+        // Every knot is on the loop, and the cross hangs just below where the two ends meet.
+        for k in &knots {
+            let dist = ((k.x - d.loop_cx).powi(2) + (k.y - d.loop_cy).powi(2)).sqrt();
+            assert!((dist - d.loop_r).abs() < 0.2, "{} is off the loop", k.id);
+        }
+        let cross = d.spots.iter().find(|s| s.id == "cross").unwrap();
+        assert_eq!(cross.x, d.loop_cx);
+        assert!(cross.y > d.loop_cy + d.loop_r, "the cross hangs below the loop");
+        assert!(d.ring && d.strand.is_some());
+        // The first knot is beside the cross on the right, the last beside it on the left, and you go up the right side first.
+        let (k1, k33, k9) = (knots[0], knots[32], knots[8]);
+        assert!(k1.x > d.loop_cx && k33.x < d.loop_cx);
+        assert!((k1.x - d.loop_cx + (k33.x - d.loop_cx)).abs() < 0.11 && k1.y == k33.y, "the two ends sit evenly either side of the cross");
+        assert!(k9.y < k1.y && k9.x > d.loop_cx, "knot 9 is higher up the right side");
+        // The other way round mirrors it.
+        let left = drawing(Devotion::JesusPrayer, BeadKind::FiveDecadeRosary, Direction::LeftFirst);
+        assert!(left.spots.iter().find(|s| s.id == "k1").unwrap().x < d.loop_cx);
+    }
+
+    #[test]
+    fn no_two_knots_touch_and_rope_ids_are_beads() {
+        let d = rope();
+        let knots: Vec<&Spot> = d.spots.iter().filter(|s| s.kind == SpotKind::Knot).collect();
+        for (i, a) in knots.iter().enumerate() {
+            for b in knots.iter().skip(i + 1) {
+                let dist = ((a.x - b.x).powi(2) + (a.y - b.y).powi(2)).sqrt();
+                assert!(dist > 20.0, "{} and {} are {dist} apart", a.id, b.id);
+            }
+        }
+        assert!(is_bead_id("k1") && is_bead_id("k33") && is_bead_id("d3b10") && is_bead_id("cross"));
+        assert!(!is_bead_id("k34") && !is_bead_id("k0"));
+    }
+
+    #[test]
+    fn your_own_prayers_have_no_beads() {
+        let d = drawing(Devotion::Own, BeadKind::FiveDecadeRosary, Direction::RightFirst);
+        assert!(d.spots.is_empty() && !d.ring && d.strand.is_none());
+        // The loop's place is kept in the middle of the drawing area, for a picture.
+        assert_eq!(d.loop_cy, d.view_box[1] + d.view_box[3] / 2.0);
     }
 
     #[test]
@@ -200,7 +310,7 @@ mod tests {
     #[test]
     fn going_the_other_way_mirrors_the_loop() {
         let r = rosary();
-        let l = drawing(BeadKind::FiveDecadeRosary, Direction::LeftFirst);
+        let l = drawing(Devotion::Rosary, BeadKind::FiveDecadeRosary, Direction::LeftFirst);
         for (a, b) in r.spots.iter().zip(l.spots.iter()) {
             assert_eq!(a.id, b.id);
             assert!((a.x + b.x - 360.0).abs() < 0.11, "{} {} {}", a.id, a.x, b.x);

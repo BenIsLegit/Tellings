@@ -3,7 +3,7 @@
 //! of video frames, so sound and picture can never drift apart.
 
 use crate::error::{Error, Result};
-use crate::plan::{Plan, SceneKind};
+use crate::plan::{Plan, SceneKind, BELL_LEAD};
 use crate::speech::{write_pcm, Clip, PartKind, Script, SR};
 use crate::tools;
 use std::path::{Path, PathBuf};
@@ -12,6 +12,72 @@ use std::path::{Path, PathBuf};
 const TURN_GAP: f32 = 0.12;
 const TARGET_LUFS: f64 = -17.0;
 const PEAK_DB: f64 = -1.5;
+
+/// How long the bell sounds, all told, fading to nothing.
+const BELL_SECONDS: f32 = 6.0;
+/// How loud the bell is against the voice: its first two seconds, measured
+/// the same way as the voice, come out this much softer. 0.6 is about 4 dB.
+const BELL_UNDER_VOICE: f32 = 0.6;
+/// With no voice to measure against, the bell is this loud (about -26 dBFS).
+const BELL_ALONE_RMS: f32 = 0.05;
+
+/// A soft bell, made here rather than recorded, so it costs nothing and sounds
+/// the same every time. A struck bell is a few tones that do not sit in tune
+/// with each other, each dying away at its own speed: the low one longest. Two
+/// tones a hair apart make the slow shimmer of a real bell. Returned at full
+/// scale; `place_bells` sets how loud it is.
+pub fn bell_tone() -> Vec<f32> {
+    // (how many times the lowest tone, how loud, how many seconds to fall to about a third)
+    const PARTIALS: [(f32, f32, f32); 6] = [(1.0, 1.0, 2.6), (1.0018, 0.55, 2.4), (2.0, 0.22, 1.3), (2.76, 0.18, 0.9), (4.07, 0.07, 0.5), (5.4, 0.035, 0.35)];
+    const LOWEST: f32 = 440.0;
+    let n = (BELL_SECONDS * SR as f32) as usize;
+    let attack = (0.006 * SR as f32) as usize;
+    let tail = (0.4 * SR as f32) as usize;
+    let mut out: Vec<f32> = (0..n)
+        .map(|i| {
+            let t = i as f32 / SR as f32;
+            let tone: f32 = PARTIALS.iter().map(|(ratio, amp, decay)| amp * (-t / decay).exp() * (std::f32::consts::TAU * LOWEST * ratio * t).sin()).sum();
+            // A soft start, so it is struck with something soft, and a soft end.
+            let rise = if i < attack { 0.5 - 0.5 * (std::f32::consts::PI * i as f32 / attack as f32).cos() } else { 1.0 };
+            let fall = if i + tail > n { (n - i) as f32 / tail as f32 } else { 1.0 };
+            tone * rise * fall
+        })
+        .collect();
+    let peak = out.iter().fold(0.0f32, |m, s| m.max(s.abs())).max(1e-6);
+    out.iter_mut().for_each(|s| *s /= peak);
+    out
+}
+
+fn rms(samples: impl Iterator<Item = f32>) -> f32 {
+    let (sum, count) = samples.fold((0.0f64, 0usize), |(s, c), x| (s + (x as f64) * (x as f64), c + 1));
+    if count == 0 {
+        0.0
+    } else {
+        (sum / count as f64).sqrt() as f32
+    }
+}
+
+/// Mix the bell in at each mark, a little softer than the voice around it.
+fn place_bells(samples: &mut Vec<i16>, marks: &[usize]) {
+    if marks.is_empty() {
+        return;
+    }
+    // The voice's level, measured only where it speaks.
+    let voice = rms(samples.iter().filter(|s| s.unsigned_abs() > 300).map(|s| *s as f32 / i16::MAX as f32));
+    let target = if voice > 0.0 { voice * BELL_UNDER_VOICE } else { BELL_ALONE_RMS };
+    let tone = bell_tone();
+    let head = rms(tone.iter().take(2 * SR as usize).copied()).max(1e-6);
+    let gain = target / head;
+    for &at in marks {
+        if samples.len() < at + tone.len() {
+            samples.resize(at + tone.len(), 0);
+        }
+        for (k, s) in tone.iter().enumerate() {
+            let mixed = samples[at + k] as f32 + s * gain * i16::MAX as f32;
+            samples[at + k] = mixed.round().clamp(i16::MIN as f32, i16::MAX as f32) as i16;
+        }
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SceneTiming {
@@ -72,18 +138,30 @@ pub fn assemble(plan: &Plan, script: &Script, clips: &[Clip]) -> Timeline {
     let mut scenes: Vec<SceneTiming> = Vec::with_capacity(plan.scenes.len());
     let mut frame: u64 = 0;
     let mut has_sound = false;
+    // Where a bell rings, as a place in the whole sound track. Mixed in at the
+    // end, once the voice's level is known.
+    let mut bells: Vec<usize> = Vec::new();
 
     for (i, scene) in plan.scenes.iter().enumerate() {
         let mut buf: Vec<i16> = Vec::new();
         let mut timing = SceneTiming { start_frame: frame, ..Default::default() };
         let parts = script.scenes.get(i).map(Vec::as_slice).unwrap_or(&[]);
+        if scene.kind == SceneKind::Prayer && scene.bell {
+            bells.push(samples.len());
+            silence(&mut buf, BELL_LEAD);
+        }
         if scene.kind != SceneKind::Prayer {
             silence(&mut buf, scene.seconds);
+        } else if parts.is_empty() && scene.lines.is_empty() {
+            // A time of silence, and nothing else.
+            silence(&mut buf, scene.silence);
         } else if parts.is_empty() {
             // No voice here. The bead waits long enough to read the words.
             let per_line = scene.pace.seconds_per_line;
-            timing.line_starts = (0..scene.lines.len()).map(|k| k as f32 * per_line).collect();
+            let first = now(&buf);
+            timing.line_starts = (0..scene.lines.len()).map(|k| first + k as f32 * per_line).collect();
             silence(&mut buf, (scene.lines.len() as f32 * per_line).max(scene.pace.min_seconds));
+            silence(&mut buf, scene.silence);
         } else {
             silence(&mut buf, scene.pace.before);
             timing.line_starts = vec![0.0; scene.lines.len()];
@@ -121,6 +199,7 @@ pub fn assemble(plan: &Plan, script: &Script, clips: &[Clip]) -> Timeline {
                 }
             }
             silence(&mut buf, (scene.pace.after + sway(i) * scene.pace.vary).max(0.05));
+            silence(&mut buf, scene.silence);
         }
         // Round the scene up to whole frames, measured from the very start so nothing adds up.
         let n = ((buf.len() as u64 * fps).div_ceil(SR as u64)).max(1);
@@ -131,6 +210,10 @@ pub fn assemble(plan: &Plan, script: &Script, clips: &[Clip]) -> Timeline {
         timing.frames = n;
         scenes.push(timing);
     }
+    // A bell near the very end rings on past it: keep the sound as long as the frames.
+    let length = samples.len();
+    place_bells(&mut samples, &bells);
+    samples.truncate(length);
     Timeline { fps: plan.stage.fps, scenes, samples, has_sound }
 }
 
@@ -278,6 +361,43 @@ mod tests {
         };
         assert!(range(first).iter().any(|s| *s != 0));
         assert!(range(second).iter().all(|s| *s == 0));
+    }
+
+    #[test]
+    fn a_bell_rings_before_the_voice_and_silence_is_kept() {
+        let p = plan(json!({ "prayers": { "devotion": "own", "own": [{ "prayer": "sign" }, { "part": "Quiet", "silence": 5 }, { "part": "End", "prayer": "amen" }] }, "pace": { "bell": true } }));
+        let s = script(&p, &[]);
+        let t = assemble(&p, &s, &fake_clips(&s, 2.0));
+        assert_eq!(t.scenes.len(), 5, "the title, the Sign of the Cross, the silence, Amen, the ending");
+        // The voice comes in after the bell has rung a while.
+        assert_eq!(t.scenes[1].prayer, Some((BELL_LEAD + 0.30, BELL_LEAD + 2.30)));
+        // The silence is the bell and five seconds, and nothing is said in it.
+        assert_eq!(t.scenes[2].frames, ((BELL_LEAD + 5.0) * 30.0).round() as u64);
+        assert!(t.scenes[2].prayer.is_none());
+        // The bell is heard before the first words, softer than the voice.
+        let at = |scene: usize, seconds: f32| (t.scenes[scene].start_frame * SR as u64 / 30) as usize + (seconds * SR as f32) as usize;
+        let bell = &t.samples[at(1, 0.0)..at(1, 2.0)];
+        assert!(bell.iter().any(|x| *x != 0));
+        let level = |s: &[i16]| rms(s.iter().map(|x| *x as f32));
+        assert!(level(bell) < level(&t.samples[at(1, 3.6)..at(1, 5.0)]), "softer than the voice");
+        // A bell asked for nowhere rings nowhere.
+        let quiet = plan(json!({ "prayers": { "devotion": "own", "own": [{ "prayer": "sign" }] } }));
+        let s = script(&quiet, &[]);
+        let t = assemble(&quiet, &s, &fake_clips(&s, 2.0));
+        assert_eq!(t.scenes[1].prayer, Some((0.30, 2.30)));
+    }
+
+    #[test]
+    fn the_bell_is_a_soft_struck_tone() {
+        let tone = bell_tone();
+        assert_eq!(tone.len(), (6.0 * SR as f32) as usize);
+        let peak = tone.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        assert!((peak - 1.0).abs() < 1e-3);
+        // It starts from nothing, so there is no click, and dies away to nothing.
+        assert!(tone[0].abs() < 1e-3 && tone[tone.len() - 1].abs() < 1e-3);
+        let early = rms(tone[..SR as usize].iter().copied());
+        let late = rms(tone[4 * SR as usize..5 * SR as usize].iter().copied());
+        assert!(late < early * 0.3, "it fades: {early} then {late}");
     }
 
     #[test]

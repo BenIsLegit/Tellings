@@ -429,7 +429,16 @@ pub fn make(req: &Request, on_progress: &mut dyn FnMut(Progress), cancel: &Atomi
                         !stopped()
                     })?;
                     on_progress(Progress { stage: Stage::Finishing, message: "Putting the sound on the video".into(), done: 0, total: 1, fraction: 0.96 });
-                    video::mux(&ffmpeg, &picture, &sound, &tags, file)?;
+                    // Captions go inside the video as well as beside it, for players that can show them.
+                    let text = if setup.output.captions { video::captions(&plan, &timeline) } else { String::new() };
+                    let captions = if text.trim().is_empty() {
+                        None
+                    } else {
+                        let srt = work.0.join("captions.srt");
+                        std::fs::write(&srt, &text)?;
+                        Some(srt)
+                    };
+                    video::mux(&ffmpeg, &picture, &sound, &tags, captions.as_deref(), file)?;
                     made_files.push(MadeFile { kind: kind.to_string(), path: file.to_string_lossy().into_owned() });
                 }
                 _ => {}

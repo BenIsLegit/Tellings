@@ -35,7 +35,7 @@ pub const GROUPS: &[Group] = &[
         title: "The beads",
         narrows: false,
         items: &[
-            i("beads.kind", "five-decade-rosary", "Which beads. Only the five-decade rosary is built so far."),
+            i("beads.kind", "five-decade-rosary", "Which rosary, for the rosary. Only the five-decade rosary is built so far. The Jesus Prayer brings its own prayer rope of 33 knots, and your own prayers have no beads."),
             i("beads.medal", "plain | st-benedict | miraculous", "The medal where the strand joins the loop."),
             i("beads.cross", "latin | st-benedict | orthodox | greek | knotted | tassel | celtic | san-damiano | medal", "What hangs at the end."),
             i("beads.style", "outline | wood | glass | stone | pearl | metal | knots", "How the beads look. outline is the first video."),
@@ -50,21 +50,28 @@ pub const GROUPS: &[Group] = &[
         title: "The prayers",
         narrows: false,
         items: &[
-            i("prayers.title", "words", "The big title on the opening card."),
+            i("prayers.devotion", "rosary | jesus-prayer | own", "Which prayer. rosary is the five-decade rosary. jesus-prayer is the Jesus Prayer once on each knot of a 33-knot prayer rope, with the Sign of the Cross before and Amen after. own is your own list of prayers, in prayers.own, with no beads."),
+            i("prayers.title", "words", "The big title on the opening card. Leave out for the usual one: The Holy Rosary, The Jesus Prayer, or My Prayers."),
             i("prayers.mysteries", "today | joyful | sorrowful | glorious | luminous | custom", "Which mysteries. today picks by the day of the week."),
             i("prayers.custom.name", "words", "For your own mysteries: shown as \"<name> Mysteries\"."),
             i("prayers.custom.items", "a list of five names", "For your own mysteries: one name for each decade."),
-            i("prayers.opening", "true | false", "Start at the crucifix (true), or go straight to the first decade (false)."),
-            i("prayers.closing", "true | false", "End with the Hail, Holy Queen and the Sign of the Cross."),
+            i("prayers.opening", "true | false", "Start at the crucifix (true), or go straight to the first decade (false). On a prayer rope: the Sign of the Cross on the cross first."),
+            i("prayers.closing", "true | false", "End with the Hail, Holy Queen and the Sign of the Cross. On a prayer rope: Amen, back at the cross."),
             i("prayers.firstDecade", "1 to 5", "The decade to start on."),
             i("prayers.lastDecade", "1 to 5", "The decade to end on."),
             i("prayers.fatima", "true | false", "O My Jesus after each Glory Be. Optional in the rosary."),
             i("prayers.closingPrayer", "true | false", "The Closing Prayer after the Hail, Holy Queen. Optional."),
             i("prayers.gloryBe", "chain | next-bead", "Where the Glory Be goes: on the chain, or on the next big bead."),
-            i("prayers.wording", "{ \"hailmary\": [\"line\", \"line\"] }", "Your own wording for a prayer, line by line. Keys: sign, creed, ourfather, hailmary, glorybe, fatima, hhq, closing."),
+            i("prayers.wording", "{ \"hailmary\": [\"line\", \"line\"] }", "Your own wording for a prayer, line by line. Keys: sign, creed, ourfather, hailmary, glorybe, fatima, hhq, closing, jesus, amen."),
             i("prayers.extraStart", "[{ \"title\": \"…\", \"lines\": [\"…\"] }]", "Extra prayers after the opening Sign of the Cross."),
             i("prayers.extraEnd", "[{ \"title\": \"…\", \"lines\": [\"…\"] }]", "Extra prayers on the medal, before the final Sign of the Cross."),
             i("prayers.readings", "{ \"1\": \"text\" }", "A reading before a mystery, keyed 1 to 5. You supply the text, word for word."),
+            i("prayers.readingTitle", "words", "The heading over each reading. A Reading unless you change it, say to The Gospel Scene when you describe the scene instead of quoting it."),
+            i(
+                "prayers.own",
+                "[{ \"part\": \"…\", \"prayer\": \"sign\", \"title\": \"…\", \"lines\": [\"…\"], \"say\": \"…\", \"times\": 3, \"lineByLine\": true, \"silence\": 30 }]",
+                "Your own prayers, in order, for devotion own. Each one: a prayer the tool knows (prayer), or your own title and lines. part starts a new part with that name; parts are the sections part-1, part-2 and so on. say is said aloud first and not shown, like a reading's reference spelled out. times says it that many times, counted. lineByLine says one line at a time, with the quiet after each. silence is seconds of quiet after it, or alone with no words.",
+            ),
         ],
     },
     Group {
@@ -117,6 +124,7 @@ pub const GROUPS: &[Group] = &[
             i("pace.fade", "seconds", "Length of the soft fade."),
             i("pace.intro", "seconds", "How long the opening title stays up. Whole video only."),
             i("pace.outro", "seconds", "How long the ending stays up. Whole video only."),
+            i("pace.bell", "true | false", "A soft bell where this choice begins. For the whole video: at the start of each section. For one section or one bead: once, there. The voice comes in three seconds after it."),
         ],
     },
     Group {
@@ -195,7 +203,7 @@ pub const GROUPS: &[Group] = &[
         items: &[
             i("output.video", "true | false", "A video file (.mp4)."),
             i("output.audio", "true | false", "A sound-only file (.m4a), for praying on a walk."),
-            i("output.captions", "true | false", "A separate captions file (.srt)."),
+            i("output.captions", "true | false", "Captions: a separate .srt file, and the same captions inside the video, for players that can show them."),
             i("output.chapters", "true | false", "Chapter marks, so you can jump to a decade."),
             i("output.guide", "true | false", "The tap-through guide: a page you move a bead at a time."),
             i("output.folder", "a folder", "Where the files go. Leave out for Videos/Prayer Videos."),
@@ -223,11 +231,15 @@ Rules: one setting for part of the video
 
   where:
     section  intro | opening | decade-1 … decade-5 | closing | outro
+             round-1 (the knots of a prayer rope)
+             part-1, part-2 … (the parts of your own prayers, in order)
     mystery  1 to 5
-    prayer   sign | creed | ourfather | hailmary | glorybe | fatima | hhq | closing | reading | extra
+    prayer   sign | creed | ourfather | hailmary | glorybe | fatima | hhq | closing
+             jesus | amen | reading | extra | own (your own words) | silence
     bead     cross | p1 … p5 (the strand, p1 nearest the cross) | medal
              d1b1 … d5b10 (decade 3, bead 10 is d3b10) | L2 … L5 (the big beads in the loop)
              g0 … g5 (the stretches of chain where the Glory Be is said)
+             k1 … k33 (the knots of a prayer rope)
 ";
 
 /// The reference as plain text, for the terminal.
@@ -275,7 +287,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     /// Settings whose value is a list or a map a person fills in. Described as one item.
-    const WHOLE: [&str; 5] = ["prayers.custom.items", "prayers.wording", "prayers.extraStart", "prayers.extraEnd", "prayers.readings"];
+    const WHOLE: [&str; 6] = ["prayers.custom.items", "prayers.wording", "prayers.extraStart", "prayers.extraEnd", "prayers.readings", "prayers.own"];
 
     fn leaves(v: &Value, prefix: &str, out: &mut BTreeSet<String>) {
         match v {
@@ -321,6 +333,9 @@ mod tests {
                     crate::setup::set_path(&mut doc, item.path, Value::String(choice.to_string())).unwrap();
                     if choice == "custom" {
                         crate::setup::set_path(&mut doc, "prayers.custom.items", serde_json::json!(["a", "b", "c", "d", "e"])).unwrap();
+                    }
+                    if choice == "own" {
+                        crate::setup::set_path(&mut doc, "prayers.own", serde_json::json!([{ "prayer": "sign" }])).unwrap();
                     }
                     crate::setup::from_doc(&doc).unwrap_or_else(|e| panic!("{} = {choice}: {e}", item.path));
                 }

@@ -147,6 +147,59 @@ impl Default for Beads {
 
 // ───────────────────────── prayers ─────────────────────────
 
+/// Which prayer the video is. Each one brings its own beads, or none.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum Devotion {
+    /// The five-decade rosary, as in the first video.
+    #[default]
+    Rosary,
+    /// The Jesus Prayer, once on each knot of a 33-knot prayer rope.
+    JesusPrayer,
+    /// Your own list of prayers, said in order, with no beads.
+    Own,
+}
+
+impl Devotion {
+    /// The title on the opening card when the setup gives none.
+    pub fn usual_title(self) -> &'static str {
+        match self {
+            Devotion::Rosary => "The Holy Rosary",
+            Devotion::JesusPrayer => "The Jesus Prayer",
+            Devotion::Own => "My Prayers",
+        }
+    }
+}
+
+/// One prayer in a list of your own (`prayers.devotion` = own).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct OwnPrayer {
+    /// Starts a new part of the video here, with this name, like "Scripture".
+    /// The parts are the sections a rule names: part-1, part-2 and so on.
+    pub part: Option<String>,
+    /// A prayer the tool knows, by its key: sign, jesus, ourfather and so on.
+    /// Its title and words are used unless `title` or `lines` say otherwise.
+    pub prayer: Option<String>,
+    pub title: String,
+    pub lines: Vec<String>,
+    /// Said aloud before the words, and not shown. For a reading, the
+    /// reference spelled out: "James, chapter one, verse five."
+    pub say: Option<String>,
+    /// Say it this many times in a row, counted on screen.
+    pub times: u32,
+    /// Say one line at a time, each with the quiet after it (`pace.after`).
+    pub line_by_line: bool,
+    /// Seconds of quiet after the words. With no words, the prayer is this silence.
+    pub silence: f32,
+}
+
+impl Default for OwnPrayer {
+    fn default() -> Self {
+        OwnPrayer { part: None, prayer: None, title: String::new(), lines: Vec::new(), say: None, times: 1, line_by_line: false, silence: 0.0 }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum Mysteries {
@@ -190,7 +243,9 @@ pub struct ExtraPrayer {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct Prayers {
-    /// The big title on the opening card.
+    /// Which prayer: the rosary, the Jesus Prayer on a prayer rope, or your own list.
+    pub devotion: Devotion,
+    /// The big title on the opening card. Empty means the usual title for the prayer.
     pub title: String,
     pub mysteries: Mysteries,
     pub custom: CustomMysteries,
@@ -213,12 +268,27 @@ pub struct Prayers {
     pub extra_end: Vec<ExtraPrayer>,
     /// A reading before each mystery, keyed "1" to "5". You supply the text, word for word.
     pub readings: BTreeMap<String, String>,
+    /// The heading over each reading.
+    pub reading_title: String,
+    /// Your own prayers, in order, when the devotion is "own".
+    pub own: Vec<OwnPrayer>,
+}
+
+impl Prayers {
+    /// The title on the opening card: the one given, or the usual one for the prayer.
+    pub fn title_or_usual(&self) -> String {
+        match self.title.trim() {
+            "" => self.devotion.usual_title().to_string(),
+            own => own.to_string(),
+        }
+    }
 }
 
 impl Default for Prayers {
     fn default() -> Self {
         Prayers {
-            title: "The Holy Rosary".into(),
+            devotion: Devotion::default(),
+            title: String::new(),
             mysteries: Mysteries::default(),
             custom: CustomMysteries::default(),
             opening: true,
@@ -232,6 +302,8 @@ impl Default for Prayers {
             extra_start: Vec::new(),
             extra_end: Vec::new(),
             readings: BTreeMap::new(),
+            reading_title: "A Reading".into(),
+            own: Vec::new(),
         }
     }
 }
@@ -438,6 +510,9 @@ pub struct Pace {
     pub intro: f32,
     /// How long the ending stays up. Whole video only.
     pub outro: f32,
+    /// A soft bell where this choice begins: for the whole video, at the start
+    /// of each section; for one bead, on that bead.
+    pub bell: bool,
 }
 
 impl Default for Pace {
@@ -454,6 +529,7 @@ impl Default for Pace {
             fade: 0.3,
             intro: 4.0,
             outro: 4.0,
+            bell: false,
         }
     }
 }
@@ -911,6 +987,32 @@ impl Setup {
                 return Err(Error::setup(format!("prayers.readings is keyed by mystery number, \"1\" to \"5\". \"{key}\" is not one.")));
             }
         }
+        if p.devotion == Devotion::Own && p.own.is_empty() {
+            return Err(Error::setup("Your own prayers need at least one prayer in prayers.own. Each one has a title and lines, or names a prayer the tool knows, like sign or jesus."));
+        }
+        for (i, item) in p.own.iter().enumerate() {
+            let n = i + 1;
+            if let Some(key) = item.prayer.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
+                if crate::prayers::prayer(key).is_none() {
+                    return Err(Error::setup(format!(
+                        "Prayer {n} in prayers.own names \"{key}\", which is not a prayer this tool knows. The prayers are: {}.",
+                        crate::prayers::PRAYERS.iter().map(|p| p.key).collect::<Vec<_>>().join(", ")
+                    )));
+                }
+            }
+            if !(1..=100).contains(&item.times) {
+                return Err(Error::setup(format!("Prayer {n} in prayers.own: times must be from 1 to 100. It is {}.", item.times)));
+            }
+            if !(0.0..=600.0).contains(&item.silence) {
+                return Err(Error::setup(format!("Prayer {n} in prayers.own: silence must be from 0 to 600 seconds. It is {}.", item.silence)));
+            }
+            let has_words = item.lines.iter().any(|l| !l.trim().is_empty()) || item.prayer.as_deref().is_some_and(|k| !k.trim().is_empty());
+            if !has_words && item.silence <= 0.0 {
+                return Err(Error::setup(format!(
+                    "Prayer {n} in prayers.own has no words and no silence. Give it lines, a prayer the tool knows (like sign or jesus), or some seconds of silence."
+                )));
+            }
+        }
         self.screen.size()?;
         if !(1..=120).contains(&self.screen.fps) {
             return Err(Error::setup("screen.fps must be between 1 and 120."));
@@ -948,11 +1050,27 @@ impl Setup {
     }
 }
 
+/// True for a section a rule can name. The rosary's are in `SECTIONS`. The
+/// prayer rope adds `round-1`, the knots. A list of your own prayers is in
+/// parts: `part-1`, `part-2` and so on, in the order they come.
+pub fn is_section(s: &str) -> bool {
+    if SECTIONS.contains(&s) || s == "round-1" {
+        return true;
+    }
+    s.strip_prefix("part-").is_some_and(|n| (1..=3).contains(&n.len()) && !n.starts_with('0') && n.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// Kinds of prayer that are not one of the tool's own prayers.
+pub const OTHER_PRAYER_KINDS: [&str; 4] = ["reading", "extra", "own", "silence"];
+
 impl Target {
     fn check(&self, label: &str) -> Result<()> {
         if let Some(s) = &self.section {
-            if !SECTIONS.contains(&s.as_str()) {
-                return Err(Error::setup(format!("{label}: \"{s}\" is not a section. The sections are: {}.", SECTIONS.join(", "))));
+            if !is_section(s) {
+                return Err(Error::setup(format!(
+                    "{label}: \"{s}\" is not a section. The sections are: {}, round-1 (the knots of a prayer rope), and part-1, part-2 and so on for your own prayers.",
+                    SECTIONS.join(", ")
+                )));
             }
         }
         if let Some(m) = self.mystery {
@@ -961,17 +1079,18 @@ impl Target {
             }
         }
         if let Some(p) = &self.prayer {
-            if crate::prayers::prayer(p).is_none() && p != "reading" && p != "extra" {
+            if crate::prayers::prayer(p).is_none() && !OTHER_PRAYER_KINDS.contains(&p.as_str()) {
                 return Err(Error::setup(format!(
-                    "{label}: \"{p}\" is not a kind of prayer. The kinds are: {}, reading, extra.",
-                    crate::prayers::PRAYERS.iter().map(|p| p.key).collect::<Vec<_>>().join(", ")
+                    "{label}: \"{p}\" is not a kind of prayer. The kinds are: {}, {}.",
+                    crate::prayers::PRAYERS.iter().map(|p| p.key).collect::<Vec<_>>().join(", "),
+                    OTHER_PRAYER_KINDS.join(", ")
                 )));
             }
         }
         if let Some(b) = &self.bead {
             if !crate::beads::is_bead_id(b) {
                 return Err(Error::setup(format!(
-                    "{label}: \"{b}\" is not a bead. Beads are: cross, p1 to p5, medal, d1b1 to d5b10, L2 to L5, and g0 to g5 for the chain."
+                    "{label}: \"{b}\" is not a bead. Beads are: cross, p1 to p5, medal, d1b1 to d5b10, L2 to L5, and g0 to g5 for the chain. On a prayer rope: k1 to k33."
                 )));
             }
         }

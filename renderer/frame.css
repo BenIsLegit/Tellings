@@ -82,6 +82,9 @@
 .pvc-beads.mat .bead.round.now .dot { fill: var(--brass); opacity: 1; }
 .pvc-beads .bead .knot { fill: none; stroke: var(--ground); stroke-width: 1; stroke-linecap: round; opacity: .7; }
 .pvc-beads .bead.now .knot { opacity: .5; }
+/* A knot drawn in outline: the crossing is drawn in the words' color, until the knot is filled. */
+.pvc-beads:not(.mat) .bead .knot { stroke: var(--ink); stroke-width: 1.2; opacity: .6; }
+.pvc-beads:not(.mat) .bead.done .knot, .pvc-beads:not(.mat) .bead.now .knot { stroke: var(--ground); opacity: .7; }
 
 /* The picture inside the loop */
 .pvc-art { position: absolute; border-radius: 50%; overflow: hidden; background: var(--surface); box-shadow: 0 0 0 calc(var(--b) * 3px) var(--line); }

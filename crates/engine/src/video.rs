@@ -253,11 +253,20 @@ pub fn captions(plan: &Plan, timeline: &Timeline) -> String {
 
 /// Lay the sound on the picture and write the finished video. `tags` is the
 /// file `tags` above describes: the title, and the chapters if there are any.
-pub fn mux(ffmpeg: &Path, picture: &Path, sound: &Path, tags: &Path, out: &Path) -> Result<()> {
+/// `captions`, a .srt file, goes inside the video too, as captions a player
+/// can turn on. They start off, since the words are on screen already.
+pub fn mux(ffmpeg: &Path, picture: &Path, sound: &Path, tags: &Path, captions: Option<&Path>, out: &Path) -> Result<()> {
     let mut cmd = tools::command(ffmpeg);
     cmd.args(["-y", "-hide_banner", "-loglevel", "error", "-i"]).arg(picture).arg("-i").arg(sound);
-    cmd.args(["-f", "ffmetadata", "-i"]).arg(tags).args(["-map_metadata", "2"]);
-    cmd.args(["-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"]).arg(out);
+    cmd.args(["-f", "ffmetadata", "-i"]).arg(tags);
+    if let Some(srt) = captions {
+        cmd.args(["-f", "srt", "-i"]).arg(srt);
+    }
+    cmd.args(["-map_metadata", "2", "-map", "0:v", "-map", "1:a"]);
+    if captions.is_some() {
+        cmd.args(["-map", "3:s", "-c:s", "mov_text", "-metadata:s:s:0", "language=eng", "-metadata:s:s:0", "title=Captions", "-disposition:s:0", "0"]);
+    }
+    cmd.args(["-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"]).arg(out);
     tools::run(&mut cmd, "FFmpeg (writing the video)")?;
     Ok(())
 }

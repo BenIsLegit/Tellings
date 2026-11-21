@@ -1,6 +1,14 @@
 //! The words. Traditional wording, copied line for line from the first video
 //! (`prototype/core.js`). Do not reword anything here. A person who wants
 //! different wording sets their own text in a setup; that never touches this file.
+//!
+//! The Jesus Prayer came later, in the words the person gave: "Lord Jesus
+//! Christ, Son of God, have mercy on me, a sinner." It is the wording Orthodox
+//! parishes give for the prayer rope, checked on 2026-11-21 against the pages
+//! of Saint George Greek Orthodox Cathedral, Greenville, SC (Greek Orthodox
+//! Archdiocese of America) and Saint John the Evangelist Orthodox Church,
+//! Beaver Falls, PA. Both also give the shorter "Lord Jesus Christ, have mercy
+//! on me." A person who prays that one sets it as their own wording.
 
 pub struct PrayerText {
     pub key: &'static str,
@@ -147,6 +155,18 @@ pub const PRAYERS: &[PrayerText] = &[
         ],
         response_from: None,
     },
+    PrayerText {
+        key: "jesus",
+        title: "The Jesus Prayer",
+        lines: &["Lord Jesus Christ, Son of God,", "have mercy on me, a sinner."],
+        response_from: None,
+    },
+    PrayerText {
+        key: "amen",
+        title: "Amen",
+        lines: &["Amen."],
+        response_from: None,
+    },
 ];
 
 pub fn prayer(key: &str) -> Option<&'static PrayerText> {
@@ -274,7 +294,14 @@ mod tests {
         assert_eq!(prayer("hhq").unwrap().lines.len(), 14);
         assert_eq!(prayer("closing").unwrap().lines[8], "through the same Christ our Lord.");
         assert_eq!(prayer("fatima").unwrap().lines[4], "especially those in most need of thy mercy.");
-        assert_eq!(PRAYERS.len(), 8);
+        assert_eq!(PRAYERS.len(), 10);
+    }
+
+    #[test]
+    fn the_jesus_prayer_is_said_as_the_person_gave_it() {
+        // The voice says the lines joined with a space. This is the sentence, word for word.
+        assert_eq!(prayer("jesus").unwrap().lines.join(" "), "Lord Jesus Christ, Son of God, have mercy on me, a sinner.");
+        assert_eq!(prayer("amen").unwrap().lines, ["Amen."]);
     }
 
     #[test]

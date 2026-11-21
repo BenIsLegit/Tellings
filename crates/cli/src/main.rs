@@ -318,7 +318,11 @@ fn run(a: Args) -> Result<i32> {
             let p = &look.plan;
             let (w, h) = (p.stage.width, p.stage.height);
             println!("{}", p.title);
-            println!("  Mysteries: {}", p.set_name);
+            match p.devotion {
+                setup::Devotion::Rosary => println!("  Mysteries: {}", p.set_name),
+                setup::Devotion::JesusPrayer => println!("  Prayer:    {}, once on each knot of a prayer rope", p.set_name),
+                setup::Devotion::Own => println!("  Prayer:    {}, your own list", p.set_name),
+            }
             println!("  Prayers:   {}", p.prayer_count);
             println!("  Length:    about {} (a guess until the voice is recorded)", clock(p.seconds));
             println!("  Screen:    {w} x {h}");

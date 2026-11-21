@@ -79,6 +79,7 @@ pub struct Scene {
     pub section: String,
     pub mystery: Option<u8>,
     pub prayer: Option<String>,
+    /// None when there is nothing to hold, as in a list of your own prayers.
     pub bead: Option<String>,
 
     // What is drawn.
@@ -112,10 +113,18 @@ pub struct Scene {
     pub response_from: Option<usize>,
     /// The voice has dropped out here. The bead still gets its time.
     pub muted: bool,
+    /// A soft bell rings as this scene begins.
+    pub bell: bool,
+    /// Seconds of quiet after the words. A scene with no words is only this.
+    pub silence: f32,
     pub chapter: Option<String>,
     /// A guess at how long this scene lasts, before any sound is made.
     pub seconds: f32,
 }
+
+/// How long the bell is left to ring before the voice comes in. It goes on
+/// fading quietly under the first words.
+pub const BELL_LEAD: f32 = 3.0;
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -134,6 +143,8 @@ pub struct Stage {
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
+    /// Which prayer this is: the rosary, the Jesus Prayer, or a list of one's own.
+    pub devotion: Devotion,
     /// The setup's own name, or the mysteries when it has none.
     pub name: String,
     /// What the video is, said in full: the prayer, the mysteries, the part,
@@ -165,6 +176,11 @@ struct SetInfo {
 
 fn set_info(setup: &Setup, ctx: &Context) -> SetInfo {
     let key = match setup.prayers.mysteries {
+        _ if setup.prayers.devotion != Devotion::Rosary => {
+            // Only the rosary has mysteries. The others are named by their title.
+            let key = if setup.prayers.devotion == Devotion::JesusPrayer { "jesus-prayer" } else { "own" };
+            return SetInfo { key: key.into(), name: setup.prayers.title_or_usual(), days: String::new(), items: Vec::new() };
+        }
         Mysteries::Today => prayers::set_for_date(ctx.today),
         Mysteries::Joyful => "joyful",
         Mysteries::Sorrowful => "sorrowful",
@@ -190,10 +206,12 @@ fn set_info(setup: &Setup, ctx: &Context) -> SetInfo {
 }
 
 /// One prayer on one bead, before any style is chosen for it.
+#[derive(Clone)]
 struct Step {
     section: String,
     mystery: Option<u8>,
     prayer: String,
+    /// Empty when there is nothing to hold.
     bead: String,
     place: String,
     title: String,
@@ -203,36 +221,75 @@ struct Step {
     hint: Option<String>,
     /// Name the mystery aloud before this one.
     announce: bool,
+    /// Said aloud before the words, and not shown: a reading's reference, spelled out.
+    say: Option<String>,
     response_from: Option<usize>,
+    /// What the loop holds when no picture is there.
+    center: Center,
+    /// The chapter mark, used where this step's section begins.
+    chapter: String,
+    /// Seconds of quiet after the words. A step with no words is only this.
+    silence: f32,
 }
 
-fn steps(setup: &Setup, set: &SetInfo) -> Vec<Step> {
+/// The most dots a counter shows. Past this a row of dots is too long to read at a glance.
+const MAX_PIPS: usize = 12;
+
+/// A prayer the tool knows: its title, its lines, and where a second voice comes
+/// in. A person's own wording for it wins.
+fn said(p: &Prayers, key: &str) -> (String, Vec<String>, Option<usize>) {
+    let base = prayers::prayer(key).expect("built-in prayer");
+    match p.wording.get(key) {
+        // A person's own wording has no known place for the second voice to come in.
+        Some(own) if !own.is_empty() => (base.title.to_string(), own.clone(), None),
+        _ => (base.title.to_string(), base.lines.iter().map(|s| s.to_string()).collect(), base.response_from),
+    }
+}
+
+/// A prayer the tool knows, said on one bead.
+fn known(p: &Prayers, section: &str, mystery: Option<u8>, key: &str, bead: &str, place: &str, center: Center, chapter: &str) -> Step {
+    let (title, lines, response_from) = said(p, key);
+    Step {
+        section: section.into(),
+        mystery,
+        prayer: key.into(),
+        bead: bead.into(),
+        place: place.into(),
+        title,
+        lines,
+        pip: None,
+        label: None,
+        hint: None,
+        announce: false,
+        say: None,
+        response_from,
+        center,
+        chapter: chapter.into(),
+        silence: 0.0,
+    }
+}
+
+/// The rosary, bead by bead, in the order of the table in CLAUDE.md.
+fn rosary_steps(setup: &Setup, set: &SetInfo, set_label: &str) -> Vec<Step> {
     let p = &setup.prayers;
-    let text = |key: &str| -> (String, Vec<String>, Option<usize>) {
-        let base = prayers::prayer(key).expect("built-in prayer");
-        match p.wording.get(key) {
-            // A person's own wording has no known place for the second voice to come in.
-            Some(own) if !own.is_empty() => (base.title.to_string(), own.clone(), None),
-            _ => (base.title.to_string(), base.lines.iter().map(|s| s.to_string()).collect(), base.response_from),
+    // What the loop holds, and the chapter mark, for each part of the rosary.
+    let part = |section: &str, mystery: Option<u8>| -> (Center, String) {
+        match mystery {
+            Some(d) => {
+                let info = &set.items[(d - 1) as usize];
+                let roman = ROMAN[(d - 1) as usize];
+                (Center { label: set_label.into(), number: Some(roman.into()), name: info.name.clone() }, format!("{roman}. {}", info.name))
+            }
+            None => {
+                let name = if section == "opening" { "Opening prayers" } else { "Closing prayers" };
+                (Center { label: set_label.into(), number: None, name: name.into() }, name.into())
+            }
         }
     };
     let mut out: Vec<Step> = Vec::new();
     let mut add = |section: &str, mystery: Option<u8>, key: &str, bead: &str, place: &str| {
-        let (title, lines, response_from) = text(key);
-        out.push(Step {
-            section: section.into(),
-            mystery,
-            prayer: key.into(),
-            bead: bead.into(),
-            place: place.into(),
-            title,
-            lines,
-            pip: None,
-            label: None,
-            hint: None,
-            announce: false,
-            response_from,
-        });
+        let (center, chapter) = part(section, mystery);
+        out.push(known(p, section, mystery, key, bead, place, center, &chapter));
     };
     let on_chain = p.glory_be == GloryBePlace::Chain;
 
@@ -303,19 +360,26 @@ fn steps(setup: &Setup, set: &SetInfo) -> Vec<Step> {
     }
 
     // Extra prayers a person added, and readings they supplied.
-    let extra = |e: &ExtraPrayer, section: &str, bead: &str, place: &str| Step {
-        section: section.into(),
-        mystery: None,
-        prayer: "extra".into(),
-        bead: bead.into(),
-        place: place.into(),
-        title: e.title.clone(),
-        lines: e.lines.clone(),
-        pip: None,
-        label: None,
-        hint: None,
-        announce: false,
-        response_from: None,
+    let extra = |e: &ExtraPrayer, section: &str, bead: &str, place: &str| {
+        let (center, chapter) = part(section, None);
+        Step {
+            section: section.into(),
+            mystery: None,
+            prayer: "extra".into(),
+            bead: bead.into(),
+            place: place.into(),
+            title: e.title.clone(),
+            lines: e.lines.clone(),
+            pip: None,
+            label: None,
+            hint: None,
+            announce: false,
+            say: None,
+            response_from: None,
+            center,
+            chapter,
+            silence: 0.0,
+        }
     };
     if p.opening && !p.extra_start.is_empty() {
         let at = out.iter().position(|s| s.prayer == "sign").map(|i| i + 1).unwrap_or(0);
@@ -327,26 +391,149 @@ fn steps(setup: &Setup, set: &SetInfo) -> Vec<Step> {
         let extras: Vec<Step> = p.extra_end.iter().map(|e| extra(e, "closing", "medal", "Still on the medal")).collect();
         out.splice(at..at, extras);
     }
+    let reading_title = match p.reading_title.trim() {
+        "" => "A Reading".to_string(),
+        own => own.to_string(),
+    };
     for d in p.first_decade..=p.last_decade {
         let Some(reading) = p.readings.get(&d.to_string()).filter(|t| !t.trim().is_empty()) else { continue };
         let Some(at) = out.iter().position(|s| s.mystery == Some(d) && s.prayer == "ourfather") else { continue };
         let info = &set.items[(d - 1) as usize];
         out[at].announce = false;
+        let (center, chapter) = part(&format!("decade-{d}"), Some(d));
         let step = Step {
             section: format!("decade-{d}"),
             mystery: Some(d),
             prayer: "reading".into(),
             bead: out[at].bead.clone(),
             place: info.reference.clone().unwrap_or_else(|| "A reading".into()),
-            title: "A Reading".into(),
+            title: reading_title.clone(),
             lines: reading.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect(),
             pip: None,
             label: None,
             hint: Some("Listen, then pray the Our Father on this same bead.".into()),
             announce: true,
+            say: None,
             response_from: None,
+            center,
+            chapter,
+            silence: 0.0,
         };
         out.insert(at, step);
+    }
+    out
+}
+
+/// The Jesus Prayer on a prayer rope: the Sign of the Cross on the cross, the
+/// prayer once on each knot, round the loop, and "Amen" back at the cross.
+fn rope_steps(setup: &Setup, label: &str) -> Vec<Step> {
+    let p = &setup.prayers;
+    let knots = beads::ROPE_KNOTS;
+    let center = |number: Option<String>, name: &str| Center { label: label.into(), number, name: name.into() };
+    let mut out: Vec<Step> = Vec::new();
+    if p.opening {
+        out.push(known(p, "opening", None, "sign", "cross", "Hold the cross", center(None, "Opening"), "Opening"));
+    }
+    for k in 1..=knots {
+        let mut s = known(p, "round-1", None, "jesus", &format!("k{k}"), &format!("Knot {k} of {knots}"), center(Some(k.to_string()), &format!("of {knots}")), &format!("The {knots} Knots"));
+        if k == 1 {
+            s.hint = Some("One prayer on each knot. Move to the next knot as you finish.".into());
+        }
+        out.push(s);
+    }
+    if p.closing {
+        out.push(known(p, "closing", None, "amen", "cross", "Back at the cross", center(None, "Closing"), "Closing"));
+    }
+    out
+}
+
+/// A list of one's own prayers, in order. Each new part starts a section:
+/// part-1, part-2 and so on. Nothing is held, so no bead lights up.
+fn own_steps(setup: &Setup, label: &str) -> Vec<Step> {
+    let p = &setup.prayers;
+    let mut out: Vec<Step> = Vec::new();
+    let mut part = 0;
+    let mut part_name = String::new();
+    for (i, item) in p.own.iter().enumerate() {
+        let key = item.prayer.as_deref().map(str::trim).filter(|k| !k.is_empty());
+        let (base_title, base_lines, base_from) = match key {
+            Some(k) => said(p, k),
+            None => (String::new(), Vec::new(), None),
+        };
+        let own_lines: Vec<String> = item.lines.iter().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+        let (lines, response_from) = if own_lines.is_empty() { (base_lines, base_from) } else { (own_lines, None) };
+        let title = match item.title.trim() {
+            "" if !base_title.is_empty() => base_title,
+            "" if lines.is_empty() => "Silence".into(),
+            "" => "A Prayer".into(),
+            t => t.to_string(),
+        };
+        let kind = match key {
+            Some(k) => k.to_string(),
+            None if lines.is_empty() => "silence".into(),
+            None => "own".into(),
+        };
+        let named = item.part.as_deref().map(str::trim).filter(|n| !n.is_empty());
+        if i == 0 || named.is_some() {
+            part += 1;
+            part_name = named.map(String::from).unwrap_or_else(|| title.clone());
+        }
+        // Where you are: the part, then how far through it.
+        let place = |count: Option<String>| -> String {
+            match count {
+                Some(c) if part_name == title => c,
+                Some(c) => format!("{part_name} · {c}"),
+                None if part_name == title => String::new(),
+                None => part_name.clone(),
+            }
+        };
+        let say = item.say.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+        let base = Step {
+            section: format!("part-{part}"),
+            mystery: None,
+            prayer: kind,
+            bead: String::new(),
+            place: String::new(),
+            title: title.clone(),
+            lines: Vec::new(),
+            pip: None,
+            label: None,
+            hint: None,
+            announce: false,
+            say: None,
+            response_from: None,
+            center: Center { label: label.into(), number: None, name: part_name.clone() },
+            chapter: part_name.clone(),
+            silence: 0.0,
+        };
+        if lines.is_empty() {
+            out.push(Step { place: place(None), say, silence: item.silence, hint: Some(format!("Quiet for {} seconds.", item.silence)), ..base });
+        } else if item.line_by_line && lines.len() > 1 {
+            let n = lines.len();
+            for (k, line) in lines.iter().enumerate() {
+                out.push(Step {
+                    place: place(Some(format!("Line {} of {n}", k + 1))),
+                    lines: vec![line.clone()],
+                    pip: (n <= MAX_PIPS).then_some([k as u32 + 1, n as u32]),
+                    say: if k == 0 { say.clone() } else { None },
+                    silence: if k + 1 == n { item.silence } else { 0.0 },
+                    ..base.clone()
+                });
+            }
+        } else {
+            let n = item.times.max(1);
+            for t in 1..=n {
+                out.push(Step {
+                    place: place((n > 1).then(|| format!("{t} of {n}"))),
+                    lines: lines.clone(),
+                    pip: (n > 1 && n as usize <= MAX_PIPS).then_some([t, n]),
+                    say: if t == 1 { say.clone() } else { None },
+                    response_from,
+                    silence: item.silence,
+                    ..base.clone()
+                });
+            }
+        }
     }
     out
 }
@@ -418,21 +605,41 @@ fn spoken_seconds(lines: &[String], speed: f32) -> f32 {
     letters as f32 / (FIRST_VIDEO_PACE * speed.max(0.1))
 }
 
-/// Which part of the rosary is prayed, when it is not all of it: "Decade 1 + Closing".
+/// Which part is prayed, when it is not all of it: "Decade 1 + Closing" for
+/// the rosary, "33 Knots" for a rope without its opening and closing.
 fn part_words(setup: &Setup) -> Option<String> {
     let p = &setup.prayers;
-    if p.opening && p.closing && p.first_decade == 1 && p.last_decade == 5 {
-        return None;
+    match p.devotion {
+        Devotion::Rosary => {
+            if p.opening && p.closing && p.first_decade == 1 && p.last_decade == 5 {
+                return None;
+            }
+            let mut parts: Vec<String> = Vec::new();
+            if p.opening {
+                parts.push("Opening".into());
+            }
+            parts.push(if p.first_decade == p.last_decade { format!("Decade {}", p.first_decade) } else { format!("Decades {} to {}", p.first_decade, p.last_decade) });
+            if p.closing {
+                parts.push("Closing".into());
+            }
+            Some(parts.join(" + "))
+        }
+        Devotion::JesusPrayer => {
+            if p.opening && p.closing {
+                return None;
+            }
+            let mut parts: Vec<String> = Vec::new();
+            if p.opening {
+                parts.push("Opening".into());
+            }
+            parts.push(format!("{} Knots", beads::ROPE_KNOTS));
+            if p.closing {
+                parts.push("Closing".into());
+            }
+            Some(parts.join(" + "))
+        }
+        Devotion::Own => None,
     }
-    let mut parts: Vec<String> = Vec::new();
-    if p.opening {
-        parts.push("Opening".into());
-    }
-    parts.push(if p.first_decade == p.last_decade { format!("Decade {}", p.first_decade) } else { format!("Decades {} to {}", p.first_decade, p.last_decade) });
-    if p.closing {
-        parts.push("Closing".into());
-    }
-    Some(parts.join(" + "))
 }
 
 /// Who is heard, and which models speak, as a title says them: "Imperial - Male
@@ -445,7 +652,7 @@ fn heard_words(scenes: &[Scene]) -> Vec<String> {
         }
     }
     let (mut lead, mut answer, mut models): (Vec<String>, Vec<String>, Vec<String>) = (Vec::new(), Vec::new(), Vec::new());
-    for s in scenes.iter().filter(|s| s.kind == SceneKind::Prayer && s.voice.on && !s.muted) {
+    for s in scenes.iter().filter(|s| s.kind == SceneKind::Prayer && s.voice.on && !s.muted && !s.lines.is_empty()) {
         if s.voice.recording.as_deref().is_some_and(|r| !r.trim().is_empty()) {
             add(&mut lead, "own recording");
             continue;
@@ -496,8 +703,10 @@ fn full_title(setup: &Setup, set_name: &str, scenes: &[Scene], width: u32, heigh
             what.push(words.to_string());
         }
     };
-    add(&setup.prayers.title);
-    add(&format!("{set_name} Mysteries"));
+    add(&setup.prayers.title_or_usual());
+    if setup.prayers.devotion == Devotion::Rosary {
+        add(&format!("{set_name} Mysteries"));
+    }
     if let Some(part) = part_words(setup) {
         add(&part);
     }
@@ -519,14 +728,20 @@ fn full_title(setup: &Setup, set_name: &str, scenes: &[Scene], width: u32, heigh
 
 pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
     setup.check()?;
+    let devotion = setup.prayers.devotion;
     let set = set_info(setup, ctx);
-    let steps = steps(setup, &set);
+    let set_label = if devotion == Devotion::Rosary { format!("{} Mysteries", set.name) } else { set.name.clone() };
+    let steps = match devotion {
+        Devotion::Rosary => rosary_steps(setup, &set, &set_label),
+        Devotion::JesusPrayer => rope_steps(setup, &set_label),
+        Devotion::Own => own_steps(setup, &set_label),
+    };
+    let title = setup.prayers.title_or_usual();
     let cascade = Cascade::new(setup)?;
     let total = steps.len();
     let (width, height) = setup.screen.size()?;
     let mut warnings: Vec<String> = Vec::new();
     let mut missing: BTreeSet<String> = BTreeSet::new();
-    let set_label = format!("{} Mysteries", set.name);
 
     let mut picture = |style: &Style, _warnings: &mut Vec<String>| -> Option<PictureDraw> {
         let p = &style.picture;
@@ -553,13 +768,28 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
 
     // The opening title.
     let style = cascade.style("intro", None, None, None)?;
-    let whole_rosary = setup.prayers.opening && setup.prayers.closing && setup.prayers.first_decade == 1 && setup.prayers.last_decade == 5;
+    let p = &setup.prayers;
+    let whole = match devotion {
+        Devotion::Rosary => p.opening && p.closing && p.first_decade == 1 && p.last_decade == 5,
+        Devotion::JesusPrayer | Devotion::Own => true,
+    };
     let default_marker = Colors { mode: style.colors.mode, ..Colors::default() }.palette().marker;
     let marker_word = if style.colors.palette().marker.eq_ignore_ascii_case(&default_marker) { "gold" } else { "bright" };
-    let mut intro_lines = vec![format!("Follow the {marker_word} bead.")];
+    let mut intro_lines = match devotion {
+        Devotion::Rosary => vec![format!("Follow the {marker_word} bead.")],
+        Devotion::JesusPrayer => vec![format!("Follow the {marker_word} knot.")],
+        Devotion::Own => vec![],
+    };
     if setup.voice.on {
         intro_lines.push("Pray along with the voice.".into());
+    } else if devotion == Devotion::Own {
+        intro_lines.push("Pray along with the words.".into());
     }
+    let (intro_place, intro_name) = match devotion {
+        Devotion::Rosary => (set_label.clone(), if set.days.is_empty() { String::new() } else { format!("Prayed on {}", set.days) }),
+        Devotion::JesusPrayer => (format!("A prayer rope of {} knots", beads::ROPE_KNOTS), format!("{} knots", beads::ROPE_KNOTS)),
+        Devotion::Own => (String::new(), String::new()),
+    };
     scenes.push(Scene {
         id: "intro".into(),
         kind: SceneKind::Intro,
@@ -568,8 +798,8 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
         mystery: None,
         prayer: None,
         bead: None,
-        place: set_label.clone(),
-        title: setup.prayers.title.clone(),
+        place: intro_place,
+        title: title.clone(),
         lines: intro_lines,
         show_lines: true,
         pip: None,
@@ -578,11 +808,11 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
         hint: None,
         count: format!("{total} prayers"),
         progress: 0.0,
-        center: Center { label: set_label.clone(), number: None, name: if set.days.is_empty() { String::new() } else { format!("Prayed on {}", set.days) } },
+        center: Center { label: set_label.clone(), number: None, name: intro_name },
         picture: picture(&style, &mut warnings),
         colors: style.colors.palette(),
-            picture_choice: style.picture.clone(),
-            color_choice: style.colors.clone(),
+        picture_choice: style.picture.clone(),
+        color_choice: style.colors.clone(),
         words: style.words,
         voice: style.voice,
         speaker: None,
@@ -590,7 +820,9 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
         say_first: None,
         response_from: None,
         muted: false,
-        chapter: Some(setup.prayers.title.clone()),
+        bell: false,
+        silence: 0.0,
+        chapter: Some(title.clone()),
         seconds: setup.pace.intro,
     });
 
@@ -598,10 +830,14 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
     let mut last_section = String::new();
     // Voices taking turns: for each list of voices, whose turn it is and which section they last led.
     let mut leaders: HashMap<String, (Turns, String)> = HashMap::new();
+    // The section of the last prayer, and whether the bell was asked for there.
+    // The bell rings where a choice of it begins, not on every prayer it covers.
+    let mut bell_before: Option<(String, bool)> = None;
     for (i, st) in steps.into_iter().enumerate() {
-        let style = cascade.style(&st.section, st.mystery, Some(&st.prayer), Some(&st.bead))?;
+        let bead = Some(st.bead.clone()).filter(|b| !b.is_empty());
+        let style = cascade.style(&st.section, st.mystery, Some(&st.prayer), bead.as_deref())?;
         let info = st.mystery.map(|d| &set.items[(d - 1) as usize]);
-        let first_time = seen.insert(if st.prayer == "extra" || st.prayer == "reading" { format!("{}:{}", st.prayer, st.title) } else { st.prayer.clone() });
+        let first_time = seen.insert(if matches!(st.prayer.as_str(), "extra" | "reading" | "own" | "silence") { format!("{}:{}", st.prayer, st.title) } else { st.prayer.clone() });
         let show_lines = match style.words.text {
             TextMode::Always => true,
             TextMode::First => first_time,
@@ -615,12 +851,10 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
             (Some(info), Some(d)) if st.announce && style.voice.on && style.voice.announce => {
                 Some(format!("The {} {} Mystery. {}.", ORDINAL[(d - 1) as usize], set.name, info.name.trim_end_matches('.')))
             }
-            _ => None,
+            _ => st.say.clone().filter(|_| style.voice.on),
         };
-        let center = match (info, st.mystery) {
-            (Some(info), Some(d)) => Center { label: set_label.clone(), number: Some(ROMAN[(d - 1) as usize].into()), name: info.name.clone() },
-            _ => Center { label: set_label.clone(), number: None, name: if st.section == "opening" { "Opening prayers".into() } else { "Closing prayers".into() } },
-        };
+        // On a prayer rope the big number in the loop is the counter.
+        let center = if devotion == Devotion::JesusPrayer && !style.words.counter { Center { number: None, ..st.center.clone() } } else { st.center.clone() };
         let muted = style.voice.drop_after > 0 && st.mystery.is_some() && st.prayer == "hailmary" && st.pip.is_some_and(|p| p[0] > style.voice.drop_after);
         let names = style.voice.names();
         let speaker = if style.voice.on && !style.voice.has_id() && names.len() > 1 {
@@ -642,23 +876,29 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
         };
         let chapter = if st.section != last_section {
             last_section = st.section.clone();
-            Some(match (info, st.mystery) {
-                (Some(info), Some(d)) => format!("{}. {}", ROMAN[(d - 1) as usize], info.name),
-                _ if st.section == "opening" => "Opening prayers".into(),
-                _ => "Closing prayers".into(),
-            })
+            Some(st.chapter.clone())
         } else {
             None
         };
-        let seconds = if style.voice.on {
-            let mut s = style.pace.before + spoken_seconds(&st.lines, style.voice.speed) + style.pace.after;
-            if say_first.is_some() {
-                s += 2.4 / style.voice.speed.max(0.1) + style.pace.announce_gap + style.pace.think;
+        let bell = style.pace.bell && !matches!(&bell_before, Some((section, true)) if *section == st.section);
+        bell_before = Some((st.section.clone(), style.pace.bell));
+        let mut seconds = if st.lines.is_empty() {
+            // Silence, perhaps after a few words said first.
+            st.silence + say_first.as_ref().map(|t| style.pace.before + spoken_seconds(std::slice::from_ref(t), style.voice.speed) + style.pace.after).unwrap_or(0.0)
+        } else if style.voice.on {
+            let mut s = style.pace.before + spoken_seconds(&st.lines, style.voice.speed) + style.pace.after + st.silence;
+            if let Some(text) = &say_first {
+                // The mystery's name is a guess of its own, as it always was. Other words are counted.
+                let said = if st.announce { 2.4 / style.voice.speed.max(0.1) } else { spoken_seconds(std::slice::from_ref(text), style.voice.speed) };
+                s += said + style.pace.announce_gap + style.pace.think;
             }
             s
         } else {
-            (st.lines.len() as f32 * style.pace.seconds_per_line).max(style.pace.min_seconds)
+            (st.lines.len() as f32 * style.pace.seconds_per_line).max(style.pace.min_seconds) + st.silence
         };
+        if bell {
+            seconds += BELL_LEAD;
+        }
         scenes.push(Scene {
             id: format!("{i:03}"),
             kind: SceneKind::Prayer,
@@ -674,7 +914,7 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
             section: st.section,
             mystery: st.mystery,
             prayer: Some(st.prayer),
-            bead: Some(st.bead),
+            bead,
             title: st.title,
             lines: st.lines,
             show_lines,
@@ -696,6 +936,8 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
             say_first,
             response_from: st.response_from,
             muted,
+            bell,
+            silence: st.silence,
             chapter,
             seconds,
         });
@@ -703,6 +945,12 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
 
     // The ending.
     let style = cascade.style("outro", None, None, None)?;
+    let ending = match devotion {
+        Devotion::Rosary if whole => "That is the whole rosary.",
+        Devotion::Rosary => "That is the end of this part.",
+        Devotion::JesusPrayer => "That is one round of the prayer rope.",
+        Devotion::Own => "That is the end of the prayers.",
+    };
     scenes.push(Scene {
         id: "outro".into(),
         kind: SceneKind::Outro,
@@ -713,7 +961,7 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
         bead: None,
         place: "Finished".into(),
         title: "Amen.".into(),
-        lines: vec![if whole_rosary { "That is the whole rosary.".into() } else { "That is the end of this part.".into() }],
+        lines: vec![ending.into()],
         show_lines: true,
         pip: None,
         label: None,
@@ -724,8 +972,8 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
         center: Center { label: set_label.clone(), number: None, name: "Finished".into() },
         picture: picture(&style, &mut warnings),
         colors: style.colors.palette(),
-            picture_choice: style.picture.clone(),
-            color_choice: style.colors.clone(),
+        picture_choice: style.picture.clone(),
+        color_choice: style.colors.clone(),
         words: style.words,
         voice: style.voice,
         speaker: None,
@@ -733,6 +981,8 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
         say_first: None,
         response_from: None,
         muted: false,
+        bell: false,
+        silence: 0.0,
         chapter: None,
         seconds: setup.pace.outro,
     });
@@ -740,11 +990,12 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
     drop(picture);
     if !missing.is_empty() {
         let names: Vec<&str> = missing.iter().map(String::as_str).collect();
-        warnings.push(format!(
-            "{} not found: {}. The loop of beads will hold the mystery's name there instead.",
-            if names.len() == 1 { "Picture" } else { "Pictures" },
-            names.join(", ")
-        ));
+        let instead = match devotion {
+            Devotion::Rosary => "The loop of beads will hold the mystery's name there instead.",
+            Devotion::JesusPrayer => "The loop of knots will hold the count there instead.",
+            Devotion::Own => "The name of the part is shown there instead.",
+        };
+        warnings.push(format!("{} not found: {}. {instead}", if names.len() == 1 { "Picture" } else { "Pictures" }, names.join(", ")));
     }
 
     let mut first_scene: BTreeMap<String, usize> = BTreeMap::new();
@@ -754,11 +1005,16 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
         }
     }
     let seconds = scenes.iter().map(|s| s.seconds).sum();
-    let name = if setup.name.trim().is_empty() { format!("{} Mysteries", set.name) } else { setup.name.trim().to_string() };
-    let title = full_title(setup, &set.name, &scenes, width, height, ctx.today);
+    let name = match setup.name.trim() {
+        "" if devotion == Devotion::Rosary => format!("{} Mysteries", set.name),
+        "" => title.clone(),
+        own => own.to_string(),
+    };
+    let full = full_title(setup, &set.name, &scenes, width, height, ctx.today);
     Ok(Plan {
+        devotion,
         name,
-        title,
+        title: full,
         set_key: set.key,
         set_name: set.name,
         stage: Stage {
@@ -766,7 +1022,7 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
             height,
             safe: setup.screen.safe,
             fps: setup.screen.fps,
-            drawing: beads::drawing(setup.beads.kind, setup.beads.direction),
+            drawing: beads::drawing(devotion, setup.beads.kind, setup.beads.direction),
             beads: setup.beads.clone(),
             first_scene,
         },
@@ -1039,5 +1295,113 @@ mod tests {
         assert_eq!(build(&from_doc(&json!({ "prayers": { "mysteries": "joyful" } })).unwrap(), &later).unwrap().title, "2027-01-03 The Holy Rosary - Joyful Mysteries (Imperial - Male, Eleven v4, 2076x2152)");
         // A file name the person gives is the title, as it stands. No day is added.
         assert_eq!(title(json!({ "output": { "fileName": "  Thursday, for Mum " } })), "Thursday, for Mum");
+        // The other prayers are named for themselves, not for mysteries.
+        assert_eq!(title(json!({ "prayers": { "devotion": "jesus-prayer" } })), "2026-11-19 The Jesus Prayer (Imperial - Male, Eleven v4, 2076x2152)");
+        assert_eq!(
+            title(json!({ "name": "Evening", "prayers": { "devotion": "own", "title": "Prayer for Peace", "own": [{ "prayer": "sign" }] } })),
+            "2026-11-19 Prayer for Peace - Evening (Imperial - Male, Eleven v4, 2076x2152)"
+        );
+        assert_eq!(title(json!({ "prayers": { "devotion": "jesus-prayer", "opening": false } })), "2026-11-19 The Jesus Prayer - 33 Knots + Closing (Imperial - Male, Eleven v4, 2076x2152)");
+    }
+
+    #[test]
+    fn the_jesus_prayer_goes_once_round_the_rope() {
+        let p = plan(json!({ "prayers": { "devotion": "jesus-prayer" } }));
+        let got = prayers_of(&p);
+        let mut want: Vec<(String, String)> = vec![("cross".into(), "sign".into())];
+        for k in 1..=33 {
+            want.push((format!("k{k}"), "jesus".into()));
+        }
+        want.push(("cross".into(), "amen".into()));
+        assert_eq!(got, want, "the Sign of the Cross, the prayer once on each knot, then Amen");
+        assert_eq!(p.prayer_count, 35);
+        assert_eq!(p.devotion, Devotion::JesusPrayer);
+        // Every knot is prayed on, and the drawing is the rope's.
+        for spot in &p.stage.drawing.spots {
+            assert!(p.stage.first_scene.contains_key(&spot.id), "nothing is prayed on {}", spot.id);
+        }
+        let twelfth = p.scenes.iter().find(|s| s.bead.as_deref() == Some("k12")).unwrap();
+        assert_eq!(twelfth.place, "Knot 12 of 33");
+        assert_eq!(twelfth.lines.join(" "), "Lord Jesus Christ, Son of God, have mercy on me, a sinner.");
+        assert_eq!((twelfth.center.number.as_deref(), twelfth.center.name.as_str()), (Some("12"), "of 33"), "the count sits in the loop");
+        assert_eq!(twelfth.section, "round-1");
+        assert_eq!(p.scenes[0].title, "The Jesus Prayer");
+        assert_eq!(p.scenes.last().unwrap().lines[0], "That is one round of the prayer rope.");
+        // A rule can reach the closing alone: the bell before the Amen, and nowhere else.
+        let p = plan(json!({ "prayers": { "devotion": "jesus-prayer" }, "rules": [{ "for": { "section": "closing" }, "set": { "pace": { "bell": true } } }] }));
+        let rung: Vec<&str> = p.scenes.iter().filter(|s| s.bell).map(|s| s.prayer.as_deref().unwrap()).collect();
+        assert_eq!(rung, ["amen"]);
+    }
+
+    #[test]
+    fn your_own_prayers_in_parts() {
+        let p = plan(json!({ "prayers": { "devotion": "own", "title": "Prayer for Discernment", "own": [
+            { "part": "Opening", "prayer": "sign" },
+            { "part": "Scripture", "title": "James 1:5", "say": "James, chapter one, verse five.", "lines": ["If you need wisdom, ask our generous God, and he will give it to you.", "He will not rebuke you for asking."] },
+            { "title": "Psalm 141:3", "lines": ["Take control of what I say, O LORD, and guard my lips."] },
+            { "part": "The Prayer", "title": "For Good Speech", "lineByLine": true, "lines": ["Line one.", "Line two.", "Amen."] },
+            { "part": "Silence", "silence": 30 },
+            { "part": "The Jesus Prayer", "prayer": "jesus", "times": 3 }
+        ] } }));
+        let prayers: Vec<(&str, &str, &str)> = p.scenes.iter().filter(|s| s.kind == SceneKind::Prayer).map(|s| (s.section.as_str(), s.prayer.as_deref().unwrap(), s.title.as_str())).collect();
+        assert_eq!(
+            prayers,
+            [
+                ("part-1", "sign", "Sign of the Cross"),
+                ("part-2", "own", "James 1:5"),
+                ("part-2", "own", "Psalm 141:3"),
+                ("part-3", "own", "For Good Speech"),
+                ("part-3", "own", "For Good Speech"),
+                ("part-3", "own", "For Good Speech"),
+                ("part-4", "silence", "Silence"),
+                ("part-5", "jesus", "The Jesus Prayer"),
+                ("part-5", "jesus", "The Jesus Prayer"),
+                ("part-5", "jesus", "The Jesus Prayer"),
+            ]
+        );
+        let scenes: Vec<&Scene> = p.scenes.iter().filter(|s| s.kind == SceneKind::Prayer).collect();
+        // Nothing is held, so no bead is lit and none is drawn.
+        assert!(scenes.iter().all(|s| s.bead.is_none()) && p.stage.drawing.spots.is_empty());
+        // The reference is said first and not shown. The verse is shown and said.
+        assert_eq!(scenes[1].say_first.as_deref(), Some("James, chapter one, verse five."));
+        assert_eq!(scenes[1].place, "Scripture");
+        assert!(scenes[2].say_first.is_none());
+        // One line at a time, counted, each with its own quiet after it.
+        assert_eq!(scenes[3].lines, ["Line one."]);
+        assert_eq!((scenes[4].pip, scenes[5].lines[0].as_str()), (Some([2, 3]), "Amen."));
+        assert_eq!(scenes[4].place, "The Prayer · Line 2 of 3");
+        // Thirty seconds of quiet, with nothing said.
+        assert!(scenes[6].lines.is_empty() && scenes[6].silence == 30.0 && scenes[6].seconds >= 30.0);
+        assert_eq!(scenes[6].hint.as_deref(), Some("Quiet for 30 seconds."));
+        // Three times, counted.
+        assert_eq!(scenes[8].pip, Some([2, 3]));
+        assert_eq!(scenes[8].place, "2 of 3");
+        // The parts are the chapters.
+        let chapters: Vec<&str> = p.scenes.iter().filter_map(|s| s.chapter.as_deref()).collect();
+        assert_eq!(chapters, ["Prayer for Discernment", "Opening", "Scripture", "The Prayer", "Silence", "The Jesus Prayer"]);
+        assert_eq!(scenes[2].center.name, "Scripture");
+    }
+
+    #[test]
+    fn the_bell_rings_where_a_choice_of_it_begins() {
+        let rung = |doc: serde_json::Value| -> Vec<String> { plan(doc).scenes.iter().filter(|s| s.bell).map(|s| format!("{}:{}", s.section, s.bead.clone().unwrap_or_default())).collect() };
+        // Off unless asked for, as in the first video.
+        assert!(rung(json!({})).is_empty());
+        // For the whole video: once at the start of each section.
+        assert_eq!(rung(json!({ "pace": { "bell": true } })), ["opening:cross", "decade-1:p5", "decade-2:L2", "decade-3:L3", "decade-4:L4", "decade-5:L5", "closing:medal"]);
+        // For one bead: on that bead.
+        assert_eq!(rung(json!({ "rules": [{ "for": { "bead": "d2b5" }, "set": { "pace": { "bell": true } } }] })), ["decade-2:d2b5"]);
+        // And the bell's time is counted.
+        let with = plan(json!({ "pace": { "bell": true } }));
+        let without = plan(json!({}));
+        assert!((with.seconds - without.seconds - 7.0 * BELL_LEAD).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_reading_can_have_its_own_heading() {
+        let p = plan(json!({ "prayers": { "mysteries": "joyful", "readingTitle": "The Gospel Scene", "readings": { "1": "Gabriel is sent to Mary." } } }));
+        let reading = p.scenes.iter().find(|s| s.prayer.as_deref() == Some("reading")).unwrap();
+        assert_eq!(reading.title, "The Gospel Scene");
+        assert_eq!(reading.place, "Decade 1 · Luke 1:26-38");
     }
 }
