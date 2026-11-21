@@ -14,7 +14,7 @@ const TARGET_LUFS: f64 = -17.0;
 const PEAK_DB: f64 = -1.5;
 
 /// How long the bell sounds, all told, fading to nothing.
-const BELL_SECONDS: f32 = 6.0;
+const BELL_SECONDS: f32 = 8.0;
 /// How loud the bell is against the voice: its first two seconds, measured
 /// the same way as the voice, come out this much softer. 0.6 is about 4 dB.
 const BELL_UNDER_VOICE: f32 = 0.6;
@@ -32,7 +32,7 @@ pub fn bell_tone() -> Vec<f32> {
     const LOWEST: f32 = 440.0;
     let n = (BELL_SECONDS * SR as f32) as usize;
     let attack = (0.006 * SR as f32) as usize;
-    let tail = (0.4 * SR as f32) as usize;
+    let tail = (1.2 * SR as f32) as usize;
     let mut out: Vec<f32> = (0..n)
         .map(|i| {
             let t = i as f32 / SR as f32;
@@ -390,7 +390,7 @@ mod tests {
     #[test]
     fn the_bell_is_a_soft_struck_tone() {
         let tone = bell_tone();
-        assert_eq!(tone.len(), (6.0 * SR as f32) as usize);
+        assert_eq!(tone.len(), (8.0 * SR as f32) as usize);
         let peak = tone.iter().fold(0.0f32, |m, s| m.max(s.abs()));
         assert!((peak - 1.0).abs() < 1e-3);
         // It starts from nothing, so there is no click, and dies away to nothing.

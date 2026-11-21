@@ -2,7 +2,7 @@
 
 The tool should draw the beads a person owns. This is the list of what people own.
 
-**How far to trust this page.** Only the first entry has been checked against sources and built. The rest come from general knowledge. Before building any of them, check the layout and the prayers against a source that tradition itself trusts.
+**How far to trust this page.** Only the entries under "Checked and built" have been checked against sources and built. The rest come from general knowledge. Before building any of them, check the layout and the prayers against a source that tradition itself trusts.
 
 ## Checked and built
 
@@ -16,6 +16,22 @@ The standard Catholic rosary. 59 beads.
 - Five sets of ten small beads, with one big bead between sets
 
 A **St. Benedict rosary** is this same rosary with a St. Benedict medal and a St. Benedict cross.
+
+### Prayer rope, 33 knots, for the Jesus Prayer
+
+Called a komboskini in Greek and a chotki in Russian. Checked on 2026-11-21 against the pages of two Orthodox parishes: [Saint George Greek Orthodox Cathedral, Greenville, SC](https://www.stgeorgegreenville.org/our-faith/komboskini) (Greek Orthodox Archdiocese of America) and [Saint John the Evangelist Orthodox Church, Beaver Falls, PA](https://www.saintjohnchurch.org/how-to-use-a-prayer-rope/).
+
+- 33 knots in a loop, for the 33 years of Christ's life
+- A knotted cross where the loop is joined, often ending in a tassel
+- The Jesus Prayer once on each knot: "Lord Jesus Christ, Son of God, have mercy on me, a sinner." Both parishes give this wording, and also the shorter "Lord Jesus Christ, have mercy on me."
+
+In the tool: the Sign of the Cross on the cross, the prayer on knots 1 to 33, then Amen back at the cross. The opening and the Amen are the person's own choice, not a rule of the rope, and each can be turned off.
+
+Not drawn yet: ropes of 50 or 100 knots, and ropes with a bead every 10 or 25 knots for counting. Both parishes mention these.
+
+### No beads: your own prayers
+
+A list of prayers said in order, with nothing to hold: Scripture, a prayer of one's own, a time of silence, a prayer said a few times. The words are the person's own, so there is nothing to check.
 
 ## To check, then build
 
@@ -44,16 +60,12 @@ These have no strand of beads above the cross. That is one reason guides don't m
 
 Same beads, different words. The beads and the prayers need to be separate choices.
 
-### Orthodox prayer rope
+### Larger prayer ropes
 
-Called a komboskini in Greek and a chotki in Russian.
+The 33-knot rope is built (above). Still to draw:
 
-- Knots of wool, not beads. Common sizes are 33, 50 and 100 knots.
-- Some have a divider bead every so many knots.
-- It ends in a knotted cross, often with a tassel.
-- The usual prayer is the Jesus Prayer, once on each knot: "Lord Jesus Christ, Son of God, have mercy on me, a sinner."
-
-There are no mysteries and no sets. The video for a rope is much simpler than the video for a rosary, and the tool should let it be simple.
+- Ropes of 50 and 100 knots.
+- Ropes with a divider bead every so many knots (usually every 10 or 25).
 
 ### Anglican prayer beads
 

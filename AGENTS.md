@@ -129,7 +129,28 @@ Changing the usual model (`USUAL_MODEL` in `setup.rs`) changes how every video s
 
 Recorded together, a prayer is one recording with both voices in it. It costs the same letters, and it is kept for that pair of voices and reused, like any other recording. Only Eleven v4 and v3 can do it. With another model the tool records the two halves one after the other, as before, and prints a `Note:` saying so.
 
-Bead names: `cross`, `p1` to `p5` (the strand, `p1` nearest the cross), `medal`, `d3b10` (decade 3, bead 10), `L2` to `L5` (the big beads in the loop), `g0` to `g5` (the chain, where the Glory Be is said).
+Bead names: `cross`, `p1` to `p5` (the strand, `p1` nearest the cross), `medal`, `d3b10` (decade 3, bead 10), `L2` to `L5` (the big beads in the loop), `g0` to `g5` (the chain, where the Glory Be is said). On a prayer rope: `cross` and `k1` to `k33`.
+
+### Other prayers than the rosary
+
+```
+pvc make jesus-prayer --voice "Name"       the Jesus Prayer once on each of 33 knots, a bell, then Amen
+--set prayers.devotion=jesus-prayer        the same, from any setup
+--set prayers.devotion=own                 your own list of prayers in prayers.own, with no beads
+```
+
+A list of your own prayers is long, so write it in a setup file (`pvc make my-prayers.json`), then `pvc save` it. Each item is one of the tool's prayers (`"prayer": "sign"`, `"jesus"` and so on) or your own `title` and `lines`, or `"silence": 30` alone. `"part": "Scripture"` starts a new part; the parts are the sections `part-1`, `part-2` and so on, for rules and pictures. `"say"` is said aloud first and not shown: spell a reading's reference out there, like "James, chapter one, verse five." `"times": 3` says it three times, counted. `"lineByLine": true` says one line at a time with the quiet after each. The person's own wording is used as it stands. Scripture is NLT, word for word, supplied by the person.
+
+The rope's knots are the section `round-1`. Its Sign of the Cross is `opening`, its Amen is `closing`.
+
+### A bell
+
+```
+--set pace.bell=true                       a soft bell at the start of each section
+--rule "section=closing: pace.bell=true"   once, before the closing
+```
+
+The tool makes the bell itself. It costs nothing and needs no recording.
 
 ### Useful extras
 

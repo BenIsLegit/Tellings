@@ -1,0 +1,8 @@
+{
+  "name": "The Jesus Prayer",
+  "description": "A prayer rope of 33 knots. The Sign of the Cross, the Jesus Prayer once on each knot, a bell, then Amen.",
+  "prayers": { "devotion": "jesus-prayer" },
+  "beads": { "cross": "knotted", "cord": "cord" },
+  "pace": { "after": 3.0 },
+  "rules": [{ "for": { "section": "closing" }, "set": { "pace": { "bell": true } } }]
+}

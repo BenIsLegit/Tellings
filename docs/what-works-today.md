@@ -11,6 +11,8 @@ Every setting has a default. The exact names and choices are in [settings.md](se
 **The beads**
 
 - The five-decade rosary, 59 beads, drawn as in the first video.
+- A prayer rope of 33 knots, joined at a knotted cross with a tassel. The knot you are on lights up, and the count sits in the middle of the loop.
+- No beads at all, for a list of your own prayers.
 - The medal: plain, St. Benedict, Miraculous.
 - What hangs at the end: Latin crucifix, St. Benedict crucifix, Orthodox three-bar cross, Greek cross, Celtic cross, San Damiano cross, knotted cross, tassel, a medal.
 - Material: plain outline, wood, glass, stone, pearl, metal, knots of wool. Color and size.
@@ -27,8 +29,10 @@ Every setting has a default. The exact names and choices are in [settings.md](se
 - The Glory Be on the chain or on the next big bead.
 - Your own wording for any prayer.
 - Extra prayers at the start or the end.
-- A reading before each mystery. You supply the text.
+- A reading before each mystery. You supply the text. Its heading can be changed, say to "The Gospel Scene" when you describe the scene instead of quoting it.
 - A pause to think after each mystery is named.
+- The Jesus Prayer, once on each knot of the 33-knot rope. The Sign of the Cross on the cross first, and Amen back at the cross after. Each can be turned off.
+- Your own prayers, in order, with no beads. Each is your own words, a prayer the tool knows, or a time of silence. A prayer can be said line by line with a pause after each line, said several times with a counter, or have words said aloud first (a reading's reference, spelled out). Name a part to start a new section, so each part can have its own picture, voice and pace.
 
 **The voice**
 
@@ -48,6 +52,7 @@ Every setting has a default. The exact names and choices are in [settings.md](se
 - Pauses before and after each prayer.
 - A voice that drops out after the first few Hail Marys of each decade.
 - No voice at all.
+- A soft bell, made by the tool so it costs nothing. For the whole video it rings at the start of each section; for one section or one bead, once, there. The voice comes in three seconds after it, and the bell fades under the first words, a little softer than the voice.
 - Background music or chant that you supply.
 - Or background music that ElevenLabs makes from your description, like "slow, quiet organ in an empty chapel". It is made once and kept, and it loops under the video with a gentle join. No singing unless you ask for it.
 - Every recording is made once and kept. Nothing spends credits without a yes that names the number.
@@ -88,7 +93,7 @@ Every setting has a default. The exact names and choices are in [settings.md](se
 - A video file.
 - A sound-only file.
 - Chapters.
-- Captions as a separate file.
+- Captions as a separate file, and inside the video too, off until a player turns them on.
 - The tap-through guide.
 - A name that says what each file is: the day it is made, the prayer, the mysteries, the part, the voice, the model and the screen size. Like "2026-11-20 The Holy Rosary - Luminous Mysteries - Decade 1 (Imperial - Male, Eleven v4, 2076x2152)". The day comes first, so a folder sorted by name is in the order the videos were made. The title a player shows is the same. Two different videos never share a name, and one does not replace the other. The same video made again on a later day is a new file. Made again on the same day, it replaces that day's file. Give a file name of your own and it is used instead, for both, with no day added.
 
@@ -97,13 +102,14 @@ Every setting has a default. The exact names and choices are in [settings.md](se
 - Save a setup under a name and use it again.
 - Start from a saved setup or a preset and change one thing.
 - Share a setup as a file.
-- Seventeen presets. The first is the Luminous video as it was made, except that it is now spoken by Eleven v4. Choose Eleven Multilingual v2 to hear it as it was.
+- Eighteen presets, among them the Jesus Prayer on a 33-knot rope. The first is the Luminous video as it was made, except that it is now spoken by Eleven v4. Choose Eleven Multilingual v2 to hear it as it was.
 
 ## Not built yet
 
-- **Other kinds of beads.** One-decade rosaries, rosary rings, prayer ropes, Anglican beads and the rest. Each needs its layout and prayers checked against a source its tradition trusts first.
+- **Other kinds of beads.** One-decade rosaries, rosary rings, prayer ropes of 50 or 100 knots, Anglican beads and the rest. Each needs its layout and prayers checked against a source its tradition trusts first.
 - **Your own layout.** Describing beads that are not on the list.
 - **Other devotions**, like the Divine Mercy Chaplet.
+- **A bell of your own.** The bell is the tool's own. A sound file of your own is not taken yet.
 - **Other wordings ready to pick**: modern English, Latin, other languages. You can type your own wording today.
 - **A voice language separate from the screen language.** Today the voice says what is on screen.
 - **Slow movement across a picture.** Pictures are still.
@@ -120,5 +126,6 @@ Every setting has a default. The exact names and choices are in [settings.md](se
   - **What a refusal looks like.** ElevenLabs refuses a prompt that names a hymn, a song or an artist, and its pages say it offers other words. Whether "Ave Maria" or "Salve Regina" counts as a song title is not known. Whether a refused prompt is charged is not known either. The tool will tell you if your credits went down.
   - **How long it takes.** The tool waits up to fifteen minutes for a piece. ElevenLabs' own tools wait four.
   - **How it sounds, and how the loop sounds.** The join was checked by measuring, not by ear.
+- **How the bell sounds.** It was checked by measuring (its tones, how it fades, how loud it is against the voice), not by ear. If it sounds wrong, turn it off with pace.bell.
 - **How different two takes sound.** ElevenLabs reads the same words a little differently each time it is asked. The stand-in does not, so takes were checked by count, not by ear. Try a few takes of the Hail Mary before paying for more.
 - **macOS and Linux.** Built and tested on Windows only.

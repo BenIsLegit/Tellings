@@ -58,6 +58,8 @@ const SECTION_NAMES: Record<string, string> = {
 
 export function sectionName(section: string): string {
   if (section.startsWith("decade-")) return `Decade ${section.slice(7)}`;
+  if (section.startsWith("part-")) return `Part ${section.slice(5)}`;
+  if (section === "round-1") return "The knots";
   return SECTION_NAMES[section] ?? section;
 }
 
@@ -70,8 +72,12 @@ const PRAYER_NAMES: Record<string, string> = {
   fatima: "O My Jesus",
   hhq: "Hail, Holy Queen",
   closing: "Closing Prayer",
+  jesus: "Jesus Prayer",
+  amen: "Amen",
   reading: "reading",
   extra: "extra prayer",
+  own: "prayer in your own words",
+  silence: "time of silence",
 };
 
 export function prayerName(key: string): string {

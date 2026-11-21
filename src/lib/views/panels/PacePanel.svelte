@@ -23,6 +23,12 @@
   <Group title="From one bead to the next" testid="pace-change-group">
     <Setting path="pace.transition" label="The change" kind="select" options={[["fade", "A soft fade"], ["cut", "A plain cut"]]} />
     <Setting path="pace.fade" label="Length of the fade" kind="number" min={0.1} max={2} step={0.05} unit="sec" />
+    <Setting
+      path="pace.bell"
+      label="A soft bell"
+      kind="toggle"
+      help="Rings where this choice begins. For the whole video: at the start of each section. For one section or one bead: once, there. The voice comes in three seconds later."
+    />
   </Group>
 
   <Group title="Opening and ending" testid="pace-ends-group" note="These two are for the whole video.">
