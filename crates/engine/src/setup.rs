@@ -158,6 +158,10 @@ pub enum Devotion {
     JesusPrayer,
     /// Your own list of prayers, said in order, with no beads.
     Own,
+    /// The Rule of the Theotokos (St. Seraphim of Sarov): "O Theotokos and
+    /// Virgin, rejoice" ten times in each of fifteen decades, each decade with
+    /// its remembrance and petition. Fifty a day, once round the rosary.
+    TheotokosRule,
 }
 
 impl Devotion {
@@ -167,6 +171,7 @@ impl Devotion {
             Devotion::Rosary => "The Holy Rosary",
             Devotion::JesusPrayer => "The Jesus Prayer",
             Devotion::Own => "My Prayers",
+            Devotion::TheotokosRule => "The Rule of the Theotokos",
         }
     }
 }
@@ -272,6 +277,9 @@ pub struct Prayers {
     pub reading_title: String,
     /// Your own prayers, in order, when the devotion is "own".
     pub own: Vec<OwnPrayer>,
+    /// For the Rule of the Theotokos: which fifty. 1 is decades 1 to 5, 2 is
+    /// 6 to 10, 3 is 11 to 15. 0 is all 150 at once, three times round.
+    pub rule_day: u8,
 }
 
 impl Prayers {
@@ -304,6 +312,7 @@ impl Default for Prayers {
             readings: BTreeMap::new(),
             reading_title: "A Reading".into(),
             own: Vec::new(),
+            rule_day: 1,
         }
     }
 }
@@ -1000,6 +1009,9 @@ impl Setup {
             if !matches!(key.as_str(), "1" | "2" | "3" | "4" | "5") {
                 return Err(Error::setup(format!("prayers.readings is keyed by mystery number, \"1\" to \"5\". \"{key}\" is not one.")));
             }
+        }
+        if p.rule_day > 3 {
+            return Err(Error::setup(format!("prayers.ruleDay is 1, 2 or 3 for one fifty of the Rule of the Theotokos, or 0 for all 150. It is {}.", p.rule_day)));
         }
         if p.devotion == Devotion::Own && p.own.is_empty() {
             return Err(Error::setup("Your own prayers need at least one prayer in prayers.own. Each one has a title and lines, or names a prayer the tool knows, like sign or jesus."));

@@ -88,6 +88,8 @@ pub fn drawing(devotion: Devotion, kind: BeadKind, direction: Direction) -> Draw
         },
         Devotion::JesusPrayer => prayer_rope(ROPE_KNOTS, direction),
         Devotion::Own => no_beads(),
+        // Prayed on the rosary's loop: ten small beads for each ten, the big bead after them.
+        Devotion::TheotokosRule => five_decade(direction),
     }
 }
 

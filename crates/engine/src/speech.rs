@@ -427,6 +427,24 @@ pub fn script(plan: &Plan, search: &[PathBuf]) -> Script {
                         let clip = b.speech(second, &scene.lines[k..], speed, v, scene.muted);
                         parts.push(Part { clip, kind: PartKind::Prayer, first_line: k });
                     }
+                } else if scene.lines.iter().any(|l| crate::prayers::unsaid(l).is_some()) {
+                    // A line wholly in brackets, like "(names)", is not said. The words
+                    // on either side are recorded as pieces of their own, and the sound
+                    // track leaves the pause between them (see `audio::assemble`).
+                    let said = |k: usize| crate::prayers::unsaid(&scene.lines[k]).is_none();
+                    let mut k = 0;
+                    while k < scene.lines.len() {
+                        if !said(k) {
+                            k += 1;
+                            continue;
+                        }
+                        let start = k;
+                        while k < scene.lines.len() && said(k) {
+                            k += 1;
+                        }
+                        let clip = b.speech(lead.clone(), &scene.lines[start..k], speed, v, scene.muted);
+                        parts.push(Part { clip, kind: PartKind::Prayer, first_line: start });
+                    }
                 } else {
                     let clip = b.speech(lead.clone(), &scene.lines, speed, v, scene.muted);
                     parts.push(Part { clip, kind: PartKind::Prayer, first_line: 0 });

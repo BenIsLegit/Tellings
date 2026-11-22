@@ -107,6 +107,7 @@
         options={[
           ["rosary", "The rosary"],
           ["jesus-prayer", "The Jesus Prayer, on a prayer rope of 33 knots"],
+          ["theotokos-rule", "The Rule of the Theotokos, on the rosary"],
           ["own", "My own prayers, in order"],
         ]}
         testid="prayers-devotion-select"
@@ -159,6 +160,29 @@
     <Group title="On the rope" testid="prayers-rope-group" note="The Jesus Prayer is said once on each of the 33 knots.">
       <Setting path="prayers.opening" label="Start with the Sign of the Cross" kind="toggle" help="Said on the cross, before the first knot." />
       <Setting path="prayers.closing" label="End with Amen" kind="toggle" help="Said back at the cross, after the last knot. Turn on the bell for the closing to ring it first." />
+    </Group>
+  {:else if devotion === "theotokos-rule"}
+    <Group
+      title="The Rule of the Theotokos"
+      testid="prayers-rule-group"
+      note="“O Theotokos and Virgin, rejoice” ten times on the small beads, then each decade's remembrance and petition on the big bead. It starts and ends on the medal."
+    >
+      <div class="flex items-center justify-between gap-3 py-2">
+        <span class="text-sm text-ink">Which fifty</span>
+        <Select
+          value={String(prayers.ruleDay ?? 1)}
+          options={[
+            ["1", "Day 1: decades 1 to 5"],
+            ["2", "Day 2: decades 6 to 10"],
+            ["3", "Day 3: decades 11 to 15"],
+            ["0", "All 150, three times round"],
+          ]}
+          testid="prayers-rule-day-select"
+          onchange={(v) => editor.setFor("prayers.ruleDay", null, Number(v))}
+        />
+      </div>
+      <Setting path="prayers.opening" label="Start with the Our Father and “The door of compassion”" kind="toggle" />
+      <Setting path="prayers.closing" label="End with “The door of compassion”" kind="toggle" />
     </Group>
   {:else}
     <Group title="Your prayers, in order" testid="prayers-own-group" note="Each one is your own words, a prayer the tool knows, or a time of silence. Give a part a name to start a new part: each part can have its own picture, voice and pace.">

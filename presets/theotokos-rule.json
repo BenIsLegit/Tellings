@@ -1,0 +1,6 @@
+{
+  "name": "The Rule of the Theotokos",
+  "description": "St. Seraphim of Sarov's Rule on the rosary's loop: \"O Theotokos and Virgin, rejoice\" ten times a decade, with each decade's remembrance and petition. Fifty a day; set prayers.ruleDay to 2 or 3 for the next fifty.",
+  "prayers": { "devotion": "theotokos-rule" },
+  "beads": { "cross": "orthodox" }
+}

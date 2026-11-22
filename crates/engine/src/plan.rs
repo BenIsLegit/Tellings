@@ -538,6 +538,75 @@ fn rope_steps(setup: &Setup, label: &str) -> Vec<Step> {
     out
 }
 
+/// The decades of the Rule of the Theotokos a setup asks for: one fifty, or all fifteen.
+fn rule_decades(p: &Prayers) -> std::ops::RangeInclusive<u8> {
+    match p.rule_day {
+        0 => 1..=15,
+        day => (day - 1) * 5 + 1..=day * 5,
+    }
+}
+
+/// The Rule of the Theotokos on the rosary's loop, as the Orthodox source gives
+/// it (see `prayers::RULE_DECADES`). Begin on the medal with the Our Father and
+/// "The door of compassion". Then each decade: "O Theotokos and Virgin,
+/// rejoice" on the ten small beads, and its remembrance and petition on the big
+/// bead after them (on the medal, after the fifth). End on the medal with "The
+/// door of compassion". Fifty is once round; all 150 is three times round. The
+/// cross and the five beads below the medal are not used.
+fn rule_steps(setup: &Setup, label: &str) -> Vec<Step> {
+    let p = &setup.prayers;
+    let center = |number: Option<String>, name: &str| Center { label: label.into(), number, name: name.into() };
+    let mut out: Vec<Step> = Vec::new();
+    if p.opening {
+        out.push(known(p, "opening", None, "ourfather", "medal", "Hold the medal", center(None, "Opening"), "Opening"));
+        out.push(known(p, "opening", None, "door", "medal", "Still on the medal", center(None, "Opening"), "Opening"));
+    }
+    for d in rule_decades(p) {
+        let info = &prayers::RULE_DECADES[(d - 1) as usize];
+        let section = format!("decade-{d}");
+        let chapter = format!("{d}. {}", info.name);
+        // Where this decade sits on the loop: the rule goes round it again after five.
+        let round = (d - 1) % 5 + 1;
+        for b in 1..=10u32 {
+            let mut s = known(p, &section, None, "theotokos", &format!("d{round}b{b}"), &format!("Decade {d} · Small bead {b} of 10"), center(Some(d.to_string()), info.name), &chapter);
+            s.pip = Some([b, 10]);
+            if d == *rule_decades(p).start() && b == 1 {
+                s.hint = Some("Say it carefully and slowly, ten times, one on each small bead.".into());
+            }
+            out.push(s);
+        }
+        let (big, place) = if round < 5 { (format!("L{}", round + 1), "Big bead") } else { ("medal".to_string(), "Back on the medal") };
+        let step = |prayer: &str, title: &str, lines: &[&str], place: &str| Step {
+            section: section.clone(),
+            mystery: None,
+            prayer: prayer.into(),
+            bead: big.clone(),
+            place: format!("Decade {d} · {place}"),
+            title: title.into(),
+            lines: lines.iter().map(|l| l.to_string()).collect(),
+            pip: None,
+            label: None,
+            hint: None,
+            announce: false,
+            say: None,
+            response_from: None,
+            center: center(Some(d.to_string()), info.name),
+            chapter: chapter.clone(),
+            silence: 0.0,
+        };
+        out.push(step("remember", info.name, info.remember, place));
+        let mut petition = step("petition", "Petition", info.petition, "Still on this bead");
+        if info.petition.iter().any(|l| prayers::unsaid(l).is_some_and(|pause| pause > 0.0)) {
+            petition.hint = Some("Where it says (names), say the names yourself. The voice waits.".into());
+        }
+        out.push(petition);
+    }
+    if p.closing {
+        out.push(known(p, "closing", None, "door", "medal", "On the medal", center(None, "Closing"), "Closing"));
+    }
+    out
+}
+
 /// A list of one's own prayers, in order. Each new part starts a section:
 /// part-1, part-2 and so on. Nothing is held, so no bead lights up.
 fn own_steps(setup: &Setup, label: &str) -> Vec<Step> {
@@ -729,6 +798,18 @@ fn part_words(setup: &Setup) -> Option<String> {
             }
             Some(parts.join(" + "))
         }
+        Devotion::TheotokosRule => {
+            let d = rule_decades(p);
+            if p.rule_day == 0 && p.opening && p.closing {
+                return None;
+            }
+            let mut parts: Vec<String> = Vec::new();
+            if p.rule_day > 0 {
+                parts.push(format!("Day {}", p.rule_day));
+            }
+            parts.push(format!("Decades {} to {}", d.start(), d.end()));
+            Some(parts.join(" - "))
+        }
         Devotion::Own => None,
     }
 }
@@ -826,6 +907,7 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
         Devotion::Rosary => rosary_steps(setup, &set, &set_label),
         Devotion::JesusPrayer => rope_steps(setup, &set_label),
         Devotion::Own => own_steps(setup, &set_label),
+        Devotion::TheotokosRule => rule_steps(setup, &set_label),
     };
     let title = setup.prayers.title_or_usual();
     let cascade = Cascade::new(setup)?;
@@ -862,12 +944,13 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
     let p = &setup.prayers;
     let whole = match devotion {
         Devotion::Rosary => p.opening && p.closing && p.first_decade == 1 && p.last_decade == 5,
+        Devotion::TheotokosRule => p.opening && p.closing,
         Devotion::JesusPrayer | Devotion::Own => true,
     };
     let default_marker = Colors { mode: style.colors.mode, ..Colors::default() }.palette().marker;
     let marker_word = if style.colors.palette().marker.eq_ignore_ascii_case(&default_marker) { "gold" } else { "bright" };
     let mut intro_lines = match devotion {
-        Devotion::Rosary => vec![format!("Follow the {marker_word} bead.")],
+        Devotion::Rosary | Devotion::TheotokosRule => vec![format!("Follow the {marker_word} bead.")],
         Devotion::JesusPrayer => vec![format!("Follow the {marker_word} knot.")],
         Devotion::Own => vec![],
     };
@@ -879,6 +962,11 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
     let (intro_place, intro_name) = match devotion {
         Devotion::Rosary => (set_label.clone(), if set.days.is_empty() { String::new() } else { format!("Prayed on {}", set.days) }),
         Devotion::JesusPrayer => (format!("A prayer rope of {} knots", beads::ROPE_KNOTS), format!("{} knots", beads::ROPE_KNOTS)),
+        Devotion::TheotokosRule => {
+            let d = rule_decades(p);
+            let round = if p.rule_day == 0 { "Three times round the rosary".to_string() } else { "Once round the rosary".to_string() };
+            (format!("Decades {} to {}, {} prayers", d.start(), d.end(), (d.end() - d.start() + 1) as u32 * 10), round)
+        }
         Devotion::Own => (String::new(), String::new()),
     };
     scenes.push(Scene {
@@ -1051,6 +1139,8 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
         Devotion::Rosary => "That is the end of this part.",
         Devotion::JesusPrayer => "That is one round of the prayer rope.",
         Devotion::Own => "That is the end of the prayers.",
+        Devotion::TheotokosRule if p.rule_day == 0 => "That is the whole Rule of the Theotokos, all 150.",
+        Devotion::TheotokosRule => "That is today's fifty of the Rule of the Theotokos.",
     };
     scenes.push(Scene {
         id: "outro".into(),
@@ -1095,6 +1185,7 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
         let names: Vec<&str> = missing.iter().map(String::as_str).collect();
         let instead = match devotion {
             Devotion::Rosary => "The loop of beads will hold the mystery's name there instead.",
+            Devotion::TheotokosRule => "The loop of beads will hold the decade's name there instead.",
             Devotion::JesusPrayer => "The loop of knots will hold the count there instead.",
             Devotion::Own => "The name of the part is shown there instead.",
         };
@@ -1172,6 +1263,14 @@ mod tests {
 
     fn plan(doc: serde_json::Value) -> Plan {
         build(&from_doc(&doc).unwrap(), &ctx()).unwrap()
+    }
+
+    /// What a person is told when a setup cannot be made.
+    fn setup_error(doc: serde_json::Value) -> String {
+        match from_doc(&doc) {
+            Err(e) => e.to_string(),
+            Ok(s) => build(&s, &ctx()).err().map(|e| e.to_string()).unwrap_or_default(),
+        }
     }
 
     fn prayers_of(p: &Plan) -> Vec<(String, String)> {
@@ -1415,6 +1514,64 @@ mod tests {
         assert_eq!(after("k1").as_deref(), Some("Move to the next knot"));
         assert_eq!(after("k33").as_deref(), Some("Back to the cross"));
         assert_eq!(rope.scenes[rope.scenes.iter().position(|s| s.bead.as_deref() == Some("k5")).unwrap()].here.as_deref(), Some("Knot 5 of 33"));
+    }
+
+    #[test]
+    fn the_rule_of_the_theotokos_goes_once_round_the_rosary_a_day() {
+        let p = plan(json!({ "prayers": { "devotion": "theotokos-rule" } }));
+        let prayers: Vec<(&str, &str, &str)> = p
+            .scenes
+            .iter()
+            .filter(|s| s.kind == SceneKind::Prayer)
+            .map(|s| (s.section.as_str(), s.prayer.as_deref().unwrap(), s.bead.as_deref().unwrap()))
+            .collect();
+        // The Our Father and "The door of compassion" on the medal; five decades of ten,
+        // each followed by its remembrance and petition; "The door of compassion" again.
+        assert_eq!(prayers.len(), 2 + 5 * (10 + 2) + 1);
+        assert_eq!(prayers[0], ("opening", "ourfather", "medal"));
+        assert_eq!(prayers[1], ("opening", "door", "medal"));
+        assert_eq!(prayers[2], ("decade-1", "theotokos", "d1b1"));
+        assert_eq!(prayers[11], ("decade-1", "theotokos", "d1b10"));
+        assert_eq!(prayers[12], ("decade-1", "remember", "L2"));
+        assert_eq!(prayers[13], ("decade-1", "petition", "L2"));
+        // The fifth decade's remembrance is back on the medal, where the loop began.
+        assert_eq!(prayers[2 + 4 * 12 + 10], ("decade-5", "remember", "medal"));
+        assert_eq!(*prayers.last().unwrap(), ("closing", "door", "medal"));
+        assert_eq!(p.prayer_count, 63);
+        let first = p.scenes.iter().find(|s| s.prayer.as_deref() == Some("theotokos")).unwrap();
+        assert_eq!(first.pip, Some([1, 10]));
+        assert_eq!(first.center.name, "The Nativity of the Theotokos");
+        assert_eq!(first.center.number.as_deref(), Some("1"));
+        assert_eq!(first.lines.join(" "), prayers::prayer("theotokos").unwrap().lines.join(" "));
+        let petition = p.scenes.iter().find(|s| s.prayer.as_deref() == Some("petition")).unwrap();
+        assert!(petition.hint.as_deref().unwrap().contains("(names)"));
+        assert!(p.title.contains("The Rule of the Theotokos - Day 1 - Decades 1 to 5"), "{}", p.title);
+
+        // Day 2: the next five decades, on the same beads.
+        let p = plan(json!({ "prayers": { "devotion": "theotokos-rule", "ruleDay": 2 } }));
+        let first = p.scenes.iter().find(|s| s.prayer.as_deref() == Some("theotokos")).unwrap();
+        assert_eq!((first.section.as_str(), first.bead.as_deref()), ("decade-6", Some("d1b1")));
+        assert_eq!(first.center.name, "The Meeting of the Lord");
+        let remember = p.scenes.iter().filter(|s| s.prayer.as_deref() == Some("remember")).map(|s| s.title.as_str()).collect::<Vec<_>>();
+        assert_eq!(remember, ["The Meeting of the Lord", "The Flight into Egypt", "The Twelve-Year-Old Jesus in Jerusalem", "The Wedding at Cana", "At the Cross"]);
+
+        // All 150: three times round, fifteen remembrances.
+        let p = plan(json!({ "prayers": { "devotion": "theotokos-rule", "ruleDay": 0 } }));
+        assert_eq!(p.scenes.iter().filter(|s| s.prayer.as_deref() == Some("theotokos")).count(), 150);
+        assert_eq!(p.scenes.iter().filter(|s| s.prayer.as_deref() == Some("remember")).count(), 15);
+        let eleventh = p.scenes.iter().find(|s| s.section == "decade-11").unwrap();
+        assert_eq!(eleventh.bead.as_deref(), Some("d1b1"));
+
+        // For beginners: from the tenth small bead to the big bead, and round from the medal.
+        let p = plan(json!({ "prayers": { "devotion": "theotokos-rule" }, "words": { "guide": true } }));
+        let after = |bead: &str, prayer: &str| {
+            p.scenes.iter().find(|s| s.bead.as_deref() == Some(bead) && s.prayer.as_deref() == Some(prayer)).and_then(|s| s.next_move.as_ref()).map(|m| m.show.clone())
+        };
+        assert_eq!(after("medal", "door").as_deref(), Some("Move to the next small bead"));
+        assert_eq!(after("d1b10", "theotokos").as_deref(), Some("Move to the big bead"));
+        assert_eq!(after("L2", "remember").as_deref(), Some("Stay on this bead"));
+        assert_eq!(after("d5b10", "theotokos").as_deref(), Some("Move to the medal"));
+        assert!(setup_error(json!({ "prayers": { "devotion": "theotokos-rule", "ruleDay": 4 } })).contains("ruleDay"));
     }
 
     #[test]

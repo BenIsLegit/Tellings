@@ -211,6 +211,17 @@ pub fn assemble(plan: &Plan, script: &Script, clips: &[Clip]) -> Timeline {
             silence(&mut buf, scene.pace.before);
             timing.line_starts = vec![0.0; scene.lines.len()];
             let mut said_prayer = false;
+            // The lines the voice has reached. A line it skips, like "(names)", is
+            // shown while the voice waits there for you.
+            let mut reached = 0;
+            let wait_at = |buf: &mut Vec<i16>, line_starts: &mut Vec<f32>, from: usize, to: usize| -> f32 {
+                let mut pause = 0.0;
+                for k in from..to.min(scene.lines.len()) {
+                    line_starts[k] = now(buf);
+                    pause += crate::prayers::unsaid(&scene.lines[k]).unwrap_or(0.0);
+                }
+                pause
+            };
             for part in parts {
                 let clip = &clips[part.clip];
                 match part.kind {
@@ -222,9 +233,13 @@ pub fn assemble(plan: &Plan, script: &Script, clips: &[Clip]) -> Timeline {
                         silence(&mut buf, scene.pace.announce_gap + scene.pace.think);
                     }
                     PartKind::Prayer => {
-                        if said_prayer {
+                        let pause = wait_at(&mut buf, &mut timing.line_starts, reached, part.first_line);
+                        if pause > 0.0 {
+                            silence(&mut buf, pause);
+                        } else if said_prayer {
                             silence(&mut buf, TURN_GAP);
                         }
+                        reached = part.first_line + clip.line_starts.len();
                         let start = now(&buf);
                         for (k, t) in clip.line_starts.iter().enumerate() {
                             if let Some(slot) = timing.line_starts.get_mut(part.first_line + k) {
@@ -244,6 +259,11 @@ pub fn assemble(plan: &Plan, script: &Script, clips: &[Clip]) -> Timeline {
                     // Said at the very end, below.
                     PartKind::Move => {}
                 }
+            }
+            // Names at the very end, as in "...Your separated servants (names).": wait there too.
+            if said_prayer && reached < scene.lines.len() {
+                let pause = wait_at(&mut buf, &mut timing.line_starts, reached, scene.lines.len());
+                silence(&mut buf, pause);
             }
             silence(&mut buf, (scene.pace.after + sway(i) * scene.pace.vary).max(0.05));
             silence(&mut buf, scene.silence);
@@ -498,6 +518,30 @@ mod tests {
         assert_eq!(t.scenes[hail].move_at, Some(3.0));
         assert_eq!(t.scenes[hail].move_said, None);
         assert_eq!(t.scenes[hail].frames, ((3.0 + MOVE_HOLD) * 30.0).ceil() as u64);
+    }
+
+    #[test]
+    fn the_voice_waits_where_you_say_the_names() {
+        let p = plan(json!({ "prayers": { "devotion": "theotokos-rule" } }));
+        let s = script(&p, &[]);
+        let t = assemble(&p, &s, &fake_clips(&s, 2.0));
+        // The first petition: words, (names of parents and relatives), words, (names), words.
+        let i = p.scenes.iter().position(|sc| sc.prayer.as_deref() == Some("petition")).unwrap();
+        assert_eq!(s.scenes[i].len(), 3, "three pieces of speech, around the two names");
+        let sc = &t.scenes[i];
+        let names = crate::prayers::NAMES_PAUSE;
+        // 0.30 quiet, 2 s of words, the wait for names, 2 s, the wait, 2 s.
+        assert_eq!(sc.prayer, Some((0.30, 0.30 + 6.0 + 2.0 * names)));
+        assert!((sc.line_starts[1] - 2.30).abs() < 1e-4, "the names line shows as the voice stops");
+        assert!((sc.line_starts[2] - (2.30 + names)).abs() < 1e-4);
+        // Names at the very end: the third petition waits after its words.
+        let third = p.scenes.iter().filter(|sc| sc.prayer.as_deref() == Some("petition")).nth(2).map(|sc| sc.id.clone()).unwrap();
+        let k = p.scenes.iter().position(|sc| sc.id == third).unwrap();
+        assert_eq!(s.scenes[k].len(), 1);
+        assert_eq!(t.scenes[k].frames, ((0.30 + 2.0 + names + 0.70) * 30.0f32).ceil() as u64);
+        // The words said are only the words outside the brackets.
+        let said: Vec<String> = s.scenes[i].iter().map(|part| s.clips[part.clip].lines.join(" ")).collect();
+        assert!(said.iter().all(|w| !w.contains("(names")));
     }
 
     #[test]

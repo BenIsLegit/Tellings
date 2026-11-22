@@ -29,8 +29,9 @@ This page is made by the tool itself (`pvc options --markdown`), so it always ma
 
 | Setting | Choices | What it does |
 | --- | --- | --- |
-| `prayers.devotion` | rosary \| jesus-prayer \| own | Which prayer. rosary is the five-decade rosary. jesus-prayer is the Jesus Prayer once on each knot of a 33-knot prayer rope, with the Sign of the Cross before and Amen after. own is your own list of prayers, in prayers.own, with no beads. |
-| `prayers.title` | words | The big title on the opening card. Leave out for the usual one: The Holy Rosary, The Jesus Prayer, or My Prayers. |
+| `prayers.devotion` | rosary \| jesus-prayer \| theotokos-rule \| own | Which prayer. rosary is the five-decade rosary. jesus-prayer is the Jesus Prayer once on each knot of a 33-knot prayer rope, with the Sign of the Cross before and Amen after. theotokos-rule is the Rule of the Theotokos on the rosary's loop: "O Theotokos and Virgin, rejoice" ten times a decade, each decade with its remembrance and petition, fifty a day (see prayers.ruleDay). own is your own list of prayers, in prayers.own, with no beads. |
+| `prayers.ruleDay` | 0 to 3 | For the Rule of the Theotokos: which fifty. 1 is decades 1 to 5, 2 is 6 to 10, 3 is 11 to 15, each once round the rosary. 0 is all 150, three times round. |
+| `prayers.title` | words | The big title on the opening card. Leave out for the usual one: The Holy Rosary, The Jesus Prayer, The Rule of the Theotokos, or My Prayers. |
 | `prayers.mysteries` | today \| joyful \| sorrowful \| glorious \| luminous \| custom | Which mysteries. today picks by the day of the week. |
 | `prayers.custom.name` | words | For your own mysteries: shown as "<name> Mysteries". |
 | `prayers.custom.items` | a list of five names | For your own mysteries: one name for each decade. |
@@ -210,11 +211,13 @@ Rules: one setting for part of the video
 
   where:
     section  intro | opening | decade-1 … decade-5 | closing | outro
+             decade-1 … decade-15 (the Rule of the Theotokos)
              round-1 (the knots of a prayer rope)
              part-1, part-2 … (the parts of your own prayers, in order)
     mystery  1 to 5
     prayer   sign | creed | ourfather | hailmary | glorybe | fatima | hhq | closing
              jesus | amen | reading | extra | own (your own words) | silence
+             theotokos | door | remember | petition (the Rule of the Theotokos)
     bead     cross | p1 … p5 (the strand, p1 nearest the cross) | medal
              d1b1 … d5b10 (decade 3, bead 10 is d3b10) | L2 … L5 (the big beads in the loop)
              g0 … g5 (the stretches of chain where the Glory Be is said)

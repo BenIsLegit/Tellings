@@ -143,6 +143,13 @@ A list of your own prayers is long, so write it in a setup file (`pvc make my-pr
 
 The rope's knots are the section `round-1`. Its Sign of the Cross is `opening`, its Amen is `closing`.
 
+```
+pvc make theotokos-rule --voice "Name"     the Rule of the Theotokos, fifty a day, once round the rosary
+--set prayers.ruleDay=2                    the next fifty (decades 6 to 10); 3 for 11 to 15; 0 for all 150
+```
+
+The Rule's words are in `prayers.rs` (`theotokos`, `door`, `RULE_DECADES`), from an Orthodox parish's page, named there. Its decades are the sections `decade-1` to `decade-15`; its prayers are `theotokos`, `door`, `remember` and `petition`. A line wholly in brackets is shown and not said: at "(names)" the voice waits four seconds for you to say them.
+
 ### For beginners: which bead, and when to move
 
 ```
