@@ -385,6 +385,11 @@
     Object.assign(center.style, { left: cx + "px", top: cy + "px", width: 600 * m.b + "px" });
     const cSet = el("p", "set"), cNum = el("p", "num"), cName = el("p", "name");
     center.append(cSet, cNum, cName);
+    // For beginners: where to move, when the prayer is done. It covers the inside of
+    // the loop, beside the ringed bead, so nothing else on the screen moves.
+    const moveBox = el("div", "pvc-move"), moveText = el("p");
+    moveBox.append(moveText);
+    Object.assign(moveBox.style, { left: cx - artSize / 2 + "px", top: cy - artSize / 2 + "px", width: artSize + "px", height: artSize + "px" });
 
     const col = el("div", "pvc-col");
     Object.assign(col.style, { left: m.col.x + "px", top: m.col.y + "px", width: m.col.w + "px", height: m.col.h + "px" });
@@ -409,7 +414,7 @@
     Object.assign(count.style, { right: pad + "px", bottom: 122 * m.u + "px" });
     Object.assign(track.style, { left: pad + "px", right: pad + "px", bottom: 92 * m.u + "px" });
 
-    inner.append(svg, art, center, col, credit, count, track);
+    inner.append(svg, art, center, moveBox, col, credit, count, track);
     if (m.side) inner.append(side);
     st.append(bg, inner);
     mount.appendChild(st);
@@ -491,11 +496,11 @@
         g.classList.toggle("next", !!mv && mv.to === id && !now);
       });
 
-      // For beginners: the bead you are on, or, when the prayer is done, where to move.
-      const going = mv && mv.to !== sc.bead ? "→ " + mv.show : mv ? mv.show : sc.here;
-      guideLine.hidden = !going;
-      guideLine.textContent = going || "";
-      guideLine.classList.toggle("moving", !!mv);
+      // For beginners: the bead you are on, and, when the prayer is done, where to move.
+      guideLine.hidden = !sc.here;
+      guideLine.textContent = sc.here || "";
+      moveBox.hidden = !mv;
+      moveText.textContent = mv ? mv.show : "";
 
       // The words inside the loop.
       cSet.textContent = sc.center.label;

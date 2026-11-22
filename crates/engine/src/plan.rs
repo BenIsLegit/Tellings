@@ -175,23 +175,37 @@ fn spot(bead: &str) -> Option<Spot> {
 }
 
 /// The big words for the bead your fingers are on: "Big bead", "Small bead 4 of 10".
+/// The first and last of a run of small beads say so, so the end of a decade
+/// is seen coming.
 pub fn here_words(bead: &str) -> Option<String> {
+    let counted = |what: &str, n: u32, of: u32| match n {
+        1 => format!("First {what}, 1 of {of}"),
+        n if n == of => format!("Last {what}, {of} of {of}"),
+        n => format!("{} {n} of {of}", capitalized(what)),
+    };
     Some(match spot(bead)? {
         Spot::Cross => "The cross".into(),
         Spot::Medal => "The medal".into(),
         Spot::Big => "Big bead".into(),
         Spot::Chain => "The chain, no bead".into(),
-        Spot::Knot => format!("Knot {} of {}", &bead[1..], beads::ROPE_KNOTS),
+        Spot::Knot => counted("knot", bead[1..].parse().unwrap_or(1), beads::ROPE_KNOTS),
         Spot::Small => match bead.split_once('b') {
-            Some((_, n)) => format!("Small bead {n} of 10"),
+            Some((_, n)) => counted("small bead", n.parse().unwrap_or(1), 10),
             // p2 to p4: the three small beads above the cross.
-            None => format!("Small bead {} of 3", bead[1..].parse::<u32>().unwrap_or(2).saturating_sub(1)),
+            None => counted("small bead", bead[1..].parse::<u32>().unwrap_or(2).saturating_sub(1), 3),
         },
     })
 }
 
+fn capitalized(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+}
+
 /// What to show and what to say when it is time to move from one bead to the
-/// next. `from` is None before the first prayer.
+/// next. `from` is None before the first prayer. From one small bead to the
+/// next, or one knot to the next, there is nothing to say: only the moves that
+/// leave a run of beads, or start one, are told.
 fn move_words(from: Option<&str>, to: &str) -> Option<(&'static str, &'static str)> {
     let kind = spot(to)?;
     if from == Some(to) {
@@ -201,15 +215,16 @@ fn move_words(from: Option<&str>, to: &str) -> Option<(&'static str, &'static st
             _ => ("Stay on this bead", "Stay on this bead."),
         });
     }
+    let along = from.and_then(spot) == Some(kind);
     Some(match kind {
+        Spot::Small | Spot::Knot if along => return None,
         Spot::Cross if from.is_none() => ("Hold the cross", "Hold the cross."),
         Spot::Cross => ("Back to the cross", "Back to the cross."),
         Spot::Medal => ("Move to the medal", "Move to the medal."),
         Spot::Big => ("Move to the big bead", "Move to the big bead."),
-        Spot::Small => ("Move to the next small bead", "Next small bead."),
+        Spot::Small => ("Move to the first small bead", "Move to the first small bead."),
         Spot::Chain => ("Move to the chain, between the beads", "Hold the chain, between the beads."),
-        Spot::Knot if to == "k1" => ("Move to the first knot", "Move to the first knot."),
-        Spot::Knot => ("Move to the next knot", "Next knot."),
+        Spot::Knot => ("Move to the first knot", "Move to the first knot."),
     })
 }
 
@@ -1466,7 +1481,9 @@ mod tests {
         assert_eq!(p.scenes[0].next_move.as_ref().map(|m| m.show.as_str()), Some("Hold the cross"), "from the opening title");
         assert_eq!(p.scenes[first_on("cross")].next_move.as_ref().map(|m| m.show.as_str()), Some("Stay on the cross"), "the Creed is said there too");
         assert_eq!(p.scenes[first_on("cross") + 1].next_move.as_ref().map(|m| m.show.as_str()), Some("Move to the big bead"));
-        assert_eq!(after("p1").as_deref(), Some("Move to the next small bead"));
+        assert_eq!(after("p1").as_deref(), Some("Move to the first small bead"));
+        assert_eq!(after("p2"), None, "from one small bead to the next goes without saying");
+        assert_eq!(after("d2b5"), None);
         assert_eq!(after("p4").as_deref(), Some("Move to the chain, between the beads"));
         assert_eq!(after("d1b10").as_deref(), Some("Move to the chain, between the beads"));
         assert_eq!(after("g1").as_deref(), Some("Move to the big bead"));
@@ -1482,9 +1499,13 @@ mod tests {
         // The big words for each bead, and the small line no longer says it twice.
         let here = |bead: &str| p.scenes[first_on(bead)].here.clone();
         assert_eq!(here("cross").as_deref(), Some("The cross"));
+        assert_eq!(here("p2").as_deref(), Some("First small bead, 1 of 3"));
         assert_eq!(here("p3").as_deref(), Some("Small bead 2 of 3"));
+        assert_eq!(here("p4").as_deref(), Some("Last small bead, 3 of 3"));
         assert_eq!(here("L2").as_deref(), Some("Big bead"));
-        assert_eq!(here("d3b10").as_deref(), Some("Small bead 10 of 10"));
+        assert_eq!(here("d3b1").as_deref(), Some("First small bead, 1 of 10"));
+        assert_eq!(here("d3b4").as_deref(), Some("Small bead 4 of 10"));
+        assert_eq!(here("d3b10").as_deref(), Some("Last small bead, 10 of 10"));
         assert_eq!(here("g2").as_deref(), Some("The chain, no bead"));
         assert_eq!(here("medal").as_deref(), Some("The medal"));
         assert_eq!(p.scenes[first_on("d3b10")].place, "Decade 3");
@@ -1497,8 +1518,8 @@ mod tests {
         assert_eq!(plain.scenes[plain.scenes.iter().position(|s| s.bead.as_deref() == Some("d3b10")).unwrap()].place, "Decade 3 · Small bead 10 of 10");
         // Said aloud, with nothing on screen.
         let said = plan(json!({ "voice": { "sayMoves": true } }));
-        let m = said.scenes.iter().find(|s| s.bead.as_deref() == Some("d1b1")).and_then(|s| s.next_move.clone()).unwrap();
-        assert_eq!((m.say.as_deref(), m.guide, m.click), (Some("Next small bead."), false, false));
+        let m = said.scenes.iter().find(|s| s.bead.as_deref() == Some("d1b10")).and_then(|s| s.next_move.clone()).unwrap();
+        assert_eq!((m.say.as_deref(), m.guide, m.click), (Some("Hold the chain, between the beads."), false, false));
         assert!(said.scenes.iter().all(|s| s.here.is_none()));
         // With no voice there is nothing to say it.
         let quiet = plan(json!({ "voice": { "on": false, "sayMoves": true } }));
@@ -1511,9 +1532,11 @@ mod tests {
             rope.scenes[i].next_move.as_ref().map(|m| m.show.clone())
         };
         assert_eq!(rope.scenes[rope.scenes.iter().position(|s| s.bead.as_deref() == Some("cross")).unwrap()].next_move.as_ref().map(|m| m.show.as_str()), Some("Move to the first knot"));
-        assert_eq!(after("k1").as_deref(), Some("Move to the next knot"));
+        assert_eq!(after("k1"), None, "from one knot to the next goes without saying");
         assert_eq!(after("k33").as_deref(), Some("Back to the cross"));
-        assert_eq!(rope.scenes[rope.scenes.iter().position(|s| s.bead.as_deref() == Some("k5")).unwrap()].here.as_deref(), Some("Knot 5 of 33"));
+        let here = |bead: &str| rope.scenes[rope.scenes.iter().position(|s| s.bead.as_deref() == Some(bead)).unwrap()].here.clone();
+        assert_eq!(here("k5").as_deref(), Some("Knot 5 of 33"));
+        assert_eq!(here("k33").as_deref(), Some("Last knot, 33 of 33"));
     }
 
     #[test]
@@ -1567,7 +1590,8 @@ mod tests {
         let after = |bead: &str, prayer: &str| {
             p.scenes.iter().find(|s| s.bead.as_deref() == Some(bead) && s.prayer.as_deref() == Some(prayer)).and_then(|s| s.next_move.as_ref()).map(|m| m.show.clone())
         };
-        assert_eq!(after("medal", "door").as_deref(), Some("Move to the next small bead"));
+        assert_eq!(after("medal", "door").as_deref(), Some("Move to the first small bead"));
+        assert_eq!(after("d1b3", "theotokos"), None);
         assert_eq!(after("d1b10", "theotokos").as_deref(), Some("Move to the big bead"));
         assert_eq!(after("L2", "remember").as_deref(), Some("Stay on this bead"));
         assert_eq!(after("d5b10", "theotokos").as_deref(), Some("Move to the medal"));

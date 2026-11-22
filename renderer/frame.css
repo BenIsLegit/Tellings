@@ -94,6 +94,10 @@
 /* The picture inside the loop */
 .pvc-art { position: absolute; border-radius: 50%; overflow: hidden; background: var(--surface); box-shadow: 0 0 0 calc(var(--b) * 3px) var(--line); }
 
+/* For beginners: where to move, inside the loop, over the picture or the mystery's name. */
+.pvc-move { position: absolute; border-radius: 50%; display: grid; place-items: center; padding: calc(var(--b) * 96px); background: var(--brass); }
+.pvc-move p { font-weight: 500; font-size: calc(var(--b) * 86px); line-height: 1.14; color: var(--ground); text-align: center; text-wrap: balance; }
+
 .pvc-center { position: absolute; transform: translate(-50%, -50%); display: grid; gap: calc(var(--b) * 18px); justify-items: center; text-align: center; }
 .pvc-center .set { font-size: calc(var(--b) * 34px); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
 .pvc-center .num { font-family: var(--display); font-size: calc(var(--b) * 200px); line-height: .95; }
@@ -104,10 +108,9 @@
 .pvc-col > * { flex: none; }
 .pvc-side { position: relative; width: 100%; border-radius: calc(var(--u) * 28px); overflow: hidden; background: var(--surface); box-shadow: inset 0 0 0 calc(var(--u) * 3px) var(--line); }
 .pvc-col .where { font-size: calc(var(--t) * 46px); line-height: 1.3; color: var(--muted); }
-/* For beginners: the bead you are on, in big words, and where to move when the prayer is done.
+/* For beginners: the bead you are on, in big words.
    Sized by --g, not --t, so it stays big when a long prayer's words are made smaller. */
 .pvc-col .guide { align-self: flex-start; font-weight: 500; font-size: calc(var(--g) * 64px); line-height: 1.2; color: var(--brass); letter-spacing: .01em; }
-.pvc-col .guide.moving { background: var(--brass); color: var(--ground); padding: calc(var(--g) * 10px) calc(var(--g) * 30px); border-radius: calc(var(--g) * 18px); }
 .pvc-col .title { font-family: var(--display); font-weight: 400; font-size: calc(var(--t) * 128px); line-height: 1.02; text-wrap: balance; }
 .pvc-col .pips { display: flex; gap: calc(var(--t) * 14px); }
 .pvc-col .pip { width: calc(var(--t) * 36px); height: calc(var(--t) * 36px); border-radius: 50%; border: calc(var(--t) * 4px) solid var(--ink); }

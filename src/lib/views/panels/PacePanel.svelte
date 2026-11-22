@@ -33,7 +33,7 @@
       path="pace.click"
       label="A soft click when it is time to move"
       kind="toggle"
-      help="For beginners. A quiet click at the end of each prayer, when your fingers go to the next bead. Costs nothing."
+      help="For beginners. A quiet click when your fingers go to another kind of bead: onto the chain, a big bead or the medal. Not from one small bead to the next. Costs nothing."
     />
   </Group>
 

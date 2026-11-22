@@ -439,7 +439,11 @@ fn run(a: Args) -> Result<i32> {
             let browser = tools::find_browser(&paths.settings())?;
             let moving = a.moving && plan.scenes[scene].next_move.as_ref().is_some_and(|m| m.guide);
             if a.moving && !moving {
-                println!("Note: scene {scene} has no move to show. Turn on words.guide to see one.");
+                if plan.scenes[scene].words.guide {
+                    println!("Note: scene {scene} has no move to show. From one small bead to the next, or after the last prayer, there is none.");
+                } else {
+                    println!("Note: scene {scene} has no move to show. Turn on words.guide to see one.");
+                }
             }
             let line = if plan.scenes[scene].words.follow && !moving { Some(0) } else { None };
             let shot = frames::Shot { scene, line, moving };

@@ -429,8 +429,8 @@ pub struct Voice {
     pub fresh_each_time: bool,
     /// Mix up the order of the takes and of the voices, instead of going in turn.
     pub shuffle: bool,
-    /// For beginners: at the end of each prayer the voice says where to move,
-    /// like "Next small bead." or "Move to the big bead." Each phrase is
+    /// For beginners: when the next prayer is on another kind of bead, the
+    /// voice says where to move, like "Move to the big bead." Each phrase is
     /// recorded once and reused.
     pub say_moves: bool,
 }
@@ -527,8 +527,8 @@ pub struct Pace {
     /// A soft bell where this choice begins: for the whole video, at the start
     /// of each section; for one bead, on that bead.
     pub bell: bool,
-    /// For beginners: a soft click at the end of each prayer, when it is time
-    /// to move your fingers to the next bead.
+    /// For beginners: a soft click when it is time to move your fingers to
+    /// another kind of bead. Not from one small bead to the next.
     pub click: bool,
 }
 
@@ -585,8 +585,8 @@ pub struct Words {
     /// The "Optional" label on optional prayers.
     pub optional_label: bool,
     /// For beginners: big, plain words for the bead you are on ("Big bead",
-    /// "The chain, no bead"), and at the end of each prayer, where to move
-    /// next, with that bead ringed.
+    /// "The chain, no bead"), and when the next prayer is on another kind of
+    /// bead, where to move, with that bead ringed.
     pub guide: bool,
 }
 

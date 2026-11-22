@@ -137,7 +137,7 @@
       path="voice.sayMoves"
       label="Say where to move"
       kind="toggle"
-      help="For beginners. At the end of each prayer the voice says “Next small bead.”, “Move to the big bead.” and so on. Each phrase is recorded once, a few credits."
+      help="For beginners. When the next prayer is on another kind of bead, the voice says “Move to the big bead.”, “Hold the chain, between the beads.” and so on. From one small bead to the next it says nothing. Each phrase is recorded once, a few credits."
     />
   </Group>
 

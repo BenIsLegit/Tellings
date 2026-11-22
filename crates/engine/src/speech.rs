@@ -268,7 +268,7 @@ pub enum PartKind {
     /// Naming the mystery.
     Announce,
     Prayer,
-    /// Where to move next, said at the end of a prayer: "Next small bead."
+    /// Where to move next, said at the end of a prayer: "Move to the big bead."
     Move,
 }
 

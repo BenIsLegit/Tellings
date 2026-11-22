@@ -153,10 +153,10 @@ The Rule's words are in `prayers.rs` (`theotokos`, `door`, `RULE_DECADES`), from
 ### For beginners: which bead, and when to move
 
 ```
---set words.guide=true                     big gold words: "Big bead", "Small bead 4 of 10", "The chain, no bead".
-                                           When a prayer ends: "Move to the big bead", and that bead is ringed
+--set words.guide=true                     big gold words: "Big bead", "Last small bead, 10 of 10", "The chain, no bead".
+                                           Moving off a run of small beads: "Move to the big bead" inside the loop, and that bead is ringed
 --set pace.click=true                      a soft click when it is time to move. Free
---set voice.sayMoves=true                  the voice says it: "Next small bead." About ten short phrases, recorded once
+--set voice.sayMoves=true                  the voice says it: "Move to the big bead." About ten short phrases, recorded once
 pvc make glorious --set words.guide=true --set pace.click=true --set voice.sayMoves=true    all three
 pvc frame glorious --scene 10 --moving --set words.guide=true                              see the moment to move
 ```

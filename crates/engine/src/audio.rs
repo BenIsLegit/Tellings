@@ -492,7 +492,11 @@ mod tests {
         let p = plan(doc);
         let s = script(&p, &[]);
         let t = assemble(&p, &s, &fake_clips(&s, 2.0));
-        let hail = p.scenes.iter().position(|sc| sc.bead.as_deref() == Some("d1b1")).unwrap();
+        // From one small bead to the next: no click, no words.
+        let first = p.scenes.iter().position(|sc| sc.bead.as_deref() == Some("d1b1")).unwrap();
+        assert!(t.scenes[first].move_at.is_none() && t.scenes[first].move_said.is_none());
+        // Off the last small bead and onto the chain: both.
+        let hail = p.scenes.iter().position(|sc| sc.bead.as_deref() == Some("d1b10")).unwrap();
         let sc = &t.scenes[hail];
         // The prayer, its usual quiet, then the move: the click, a breath, the words, a moment to move.
         assert_eq!(sc.prayer, Some((0.30, 2.30)));

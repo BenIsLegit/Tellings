@@ -413,15 +413,18 @@ mod tests {
     }
 
     #[test]
-    fn beginners_see_where_to_move_at_the_end_of_each_prayer() {
+    fn beginners_see_where_to_move_when_the_kind_of_bead_changes() {
         let (p, t) = made(json!({ "words": { "guide": true }, "prayers": { "opening": false, "closing": false, "lastDecade": 1, "fatima": false } }));
         let sp = spans(&p, &t);
         assert_eq!(sp.iter().map(|s| s.frames).sum::<u64>(), t.frames(), "the moves still add up to the whole video");
         assert!(sp.iter().all(|s| s.frames >= 1));
-        // The title, then each prayer and its move, except the last prayer, which has nowhere to go.
-        let prayers = p.scenes.iter().filter(|s| s.kind == SceneKind::Prayer).count();
-        assert_eq!(sp.len(), 2 + 2 * prayers + 1 - 1);
+        // Each scene, and one more still for each move.
+        let moves = p.scenes.iter().filter(|s| s.next_move.is_some()).count();
+        assert_eq!(sp.len(), p.scenes.len() + moves);
+        // From one small bead to the next there is no move to show.
         let hail = p.scenes.iter().position(|s| s.bead.as_deref() == Some("d1b1")).unwrap();
+        assert_eq!(sp.iter().filter(|s| s.shot.scene == hail).count(), 1);
+        let hail = p.scenes.iter().position(|s| s.bead.as_deref() == Some("d1b10")).unwrap();
         let mine: Vec<&Span> = sp.iter().filter(|s| s.shot.scene == hail).collect();
         assert_eq!(mine.len(), 2);
         assert!(!mine[0].shot.moving && mine[1].shot.moving);
@@ -440,7 +443,8 @@ mod tests {
         assert_eq!(sp.len(), p.scenes.len());
         // The spoken move is in the captions, the opening one too.
         let c = captions(&p, &t);
-        assert!(c.contains("Next small bead."));
+        assert!(c.contains("Hold the chain, between the beads."));
+        assert_eq!(c.matches("Move to the first small bead.").count(), 2, "on the strand and into the decade, and not again from one small bead to the next");
         assert!(c.contains("Hold the cross."));
     }
 

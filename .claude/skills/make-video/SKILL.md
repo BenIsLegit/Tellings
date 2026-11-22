@@ -51,7 +51,7 @@ A second voice that answers, the way a group prays. `voice.together` records the
 For someone still learning the beads, say which bead they are on and when to move (the `beginner` preset turns all three on):
 
 ```
---set words.guide=true      big words for the bead, and "Move to the big bead" when a prayer ends
+--set words.guide=true      big words for the bead, and "Move to the big bead" inside the loop when you leave the small beads
 --set pace.click=true       a soft click when it is time to move (free)
 --set voice.sayMoves=true   the voice says where to move (a few credits, once)
 ```

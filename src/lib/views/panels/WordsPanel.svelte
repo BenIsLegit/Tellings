@@ -27,7 +27,7 @@
       path="words.guide"
       label="Big words: which bead, and when to move"
       kind="toggle"
-      help="“Big bead”, “Small bead 4 of 10”, “The chain, no bead” in big gold words. When a prayer is done they say where to move, and the next bead is ringed."
+      help="“Big bead”, “Last small bead, 10 of 10”, “The chain, no bead” in big gold words. When the next prayer is on another kind of bead, where to move shows inside the loop, and that bead is ringed."
     />
   </Group>
 </div>
