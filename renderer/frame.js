@@ -361,6 +361,7 @@
     st.style.setProperty("--u", String(m.u));
     st.style.setProperty("--b", String(m.b));
     st.style.setProperty("--t", String(m.t));
+    st.style.setProperty("--g", String(m.t));
 
     const bg = el("div", "pvc-bg");
     const inner = el("div", "pvc-inner");
@@ -390,7 +391,8 @@
     const side = el("div", "pvc-side");
     const where = el("p", "where"), title = el("h1", "title"), pips = el("div", "pips"), tag = el("p", "tag");
     const ann = el("div", "announce"), prayer = el("p", "prayer"), hint = el("p", "hint");
-    col.append(where, title, pips, tag, ann, prayer, hint);
+    const guideLine = el("p", "guide");
+    col.append(guideLine, where, title, pips, tag, ann, prayer, hint);
     if (m.side) {
       // Its own place, to the right of the words.
       Object.assign(side.style, { position: "absolute", left: m.side.x + "px", top: m.side.y + "px", width: m.side.w + "px", height: m.side.h + "px" });
@@ -462,12 +464,14 @@
     /**
      * Draw one scene.
      * @param {number} index            which scene of the plan
-     * @param {{line?: number | null}} [o]  the line being spoken, when following along
+     * @param {{line?: number | null, moving?: boolean}} [o]  the line being spoken, when following
+     *   along; and whether the prayer is done and it is time to move to the next bead
      */
     function show(index, o) {
       const i = Math.max(0, Math.min(plan.scenes.length - 1, index | 0));
       const sc = plan.scenes[i];
       const line = o && typeof o.line === "number" ? o.line : null;
+      const mv = o && o.moving && sc.nextMove && sc.nextMove.guide ? sc.nextMove : null;
       shown = i;
       const c = sc.colors;
       const vars = { "--ground": c.background, "--surface": c.panel, "--ink": c.text, "--muted": c.quietText, "--line": c.lines, "--done": c.done, "--brass": c.marker };
@@ -484,7 +488,14 @@
         const done = sc.kind === "outro" || (sc.kind === "prayer" && first !== undefined && first < i);
         g.classList.toggle("now", now);
         g.classList.toggle("done", !now && done);
+        g.classList.toggle("next", !!mv && mv.to === id && !now);
       });
+
+      // For beginners: the bead you are on, or, when the prayer is done, where to move.
+      const going = mv && mv.to !== sc.bead ? "→ " + mv.show : mv ? mv.show : sc.here;
+      guideLine.hidden = !going;
+      guideLine.textContent = going || "";
+      guideLine.classList.toggle("moving", !!mv);
 
       // The words inside the loop.
       cSet.textContent = sc.center.label;

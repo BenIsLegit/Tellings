@@ -21,4 +21,13 @@
     <Setting path="words.optionalLabel" label="The “Optional” label" kind="toggle" />
     <Setting path="words.progress" label="The progress line" kind="toggle" help="“Prayer 13 of 75” and the bar under it." />
   </Group>
+
+  <Group title="For beginners" testid="words-beginners-group">
+    <Setting
+      path="words.guide"
+      label="Big words: which bead, and when to move"
+      kind="toggle"
+      help="“Big bead”, “Small bead 4 of 10”, “The chain, no bead” in big gold words. When a prayer is done they say where to move, and the next bead is ringed."
+    />
+  </Group>
 </div>

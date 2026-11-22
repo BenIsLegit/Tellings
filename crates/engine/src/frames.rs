@@ -18,19 +18,27 @@ const CARDO_700: &[u8] = include_bytes!("../../../renderer/fonts/cardo-latin-700
 const FIRA_400: &[u8] = include_bytes!("../../../renderer/fonts/fira-sans-latin-400-normal.woff2");
 const FIRA_500: &[u8] = include_bytes!("../../../renderer/fonts/fira-sans-latin-500-normal.woff2");
 
-/// One still to take: a scene, and the line lit up in it when following along.
+/// One still to take: a scene, the line lit up in it when following along,
+/// and whether it is the moment to move to the next bead.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Shot {
     pub scene: usize,
     pub line: Option<usize>,
+    /// The prayer is done: the big words say where to move, and that bead is ringed.
+    pub moving: bool,
 }
 
 impl Shot {
     /// The file name of this still, without the ending.
     pub fn name(&self, plan: &Plan) -> String {
-        match self.line {
+        let base = match self.line {
             Some(l) => format!("{}-line{l:02}", plan.scenes[self.scene].id),
             None => plan.scenes[self.scene].id.clone(),
+        };
+        if self.moving {
+            format!("{base}-move")
+        } else {
+            base
         }
     }
 }
@@ -149,7 +157,7 @@ pub fn shoot(browser_exe: &Path, work: &Path, plan: &Plan, shots: &[Shot], out_d
     let mut taken = Vec::with_capacity(shots.len());
     for (i, shot) in shots.iter().enumerate() {
         let line = shot.line.map(|l| l.to_string()).unwrap_or_else(|| "null".into());
-        let fit = browser.eval(&format!("FRAME.show({}, {{ line: {line} }})", shot.scene))?;
+        let fit = browser.eval(&format!("FRAME.show({}, {{ line: {line}, moving: {} }})", shot.scene, shot.moving))?;
         let file = out_dir.join(format!("{}.png", shot.name(plan)));
         std::fs::write(&file, browser.screenshot()?)?;
         taken.push(Taken { shot: *shot, file, overflow: fit["overflow"] == true });

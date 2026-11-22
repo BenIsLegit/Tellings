@@ -1,0 +1,7 @@
+{
+  "name": "Beginner",
+  "description": "Says and shows which bead you are on, and when to move to the next one, with a soft click. For learning the beads.",
+  "words": { "guide": true },
+  "pace": { "click": true },
+  "voice": { "sayMoves": true }
+}

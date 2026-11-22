@@ -120,6 +120,97 @@ pub struct Scene {
     pub chapter: Option<String>,
     /// A guess at how long this scene lasts, before any sound is made.
     pub seconds: f32,
+    /// For beginners, in big words: the bead your fingers are on. Only when
+    /// `words.guide` is on.
+    pub here: Option<String>,
+    /// For beginners: where to move when this prayer is done. Only when one
+    /// of `words.guide`, `pace.click` or `voice.sayMoves` is on.
+    pub next_move: Option<Move>,
+}
+
+/// Where to move at the end of a prayer, for someone still learning the beads.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Move {
+    /// The bead to move to. It is ringed on screen while it is time to move.
+    pub to: String,
+    /// The big words on screen: "Move to the big bead".
+    pub show: String,
+    /// Said aloud, when the voice says the moves: "Move to the big bead."
+    pub say: Option<String>,
+    /// A soft click as it is time to move.
+    pub click: bool,
+    /// The big words and the ring are drawn.
+    pub guide: bool,
+}
+
+/// How long the move is held on screen, after any words, before the next prayer.
+pub const MOVE_HOLD: f32 = 0.7;
+/// From the click to the voice saying where to move.
+pub const CLICK_LEAD: f32 = 0.25;
+
+/// What kind of place on the beads a bead id is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Spot {
+    Cross,
+    Medal,
+    Big,
+    Small,
+    Chain,
+    Knot,
+}
+
+fn spot(bead: &str) -> Option<Spot> {
+    match bead {
+        "cross" => Some(Spot::Cross),
+        "medal" => Some(Spot::Medal),
+        "p1" | "p5" => Some(Spot::Big),
+        "p2" | "p3" | "p4" => Some(Spot::Small),
+        b if b.starts_with('L') => Some(Spot::Big),
+        b if b.starts_with('g') => Some(Spot::Chain),
+        b if b.starts_with('k') => Some(Spot::Knot),
+        b if b.starts_with('d') && b.contains('b') => Some(Spot::Small),
+        _ => None,
+    }
+}
+
+/// The big words for the bead your fingers are on: "Big bead", "Small bead 4 of 10".
+pub fn here_words(bead: &str) -> Option<String> {
+    Some(match spot(bead)? {
+        Spot::Cross => "The cross".into(),
+        Spot::Medal => "The medal".into(),
+        Spot::Big => "Big bead".into(),
+        Spot::Chain => "The chain, no bead".into(),
+        Spot::Knot => format!("Knot {} of {}", &bead[1..], beads::ROPE_KNOTS),
+        Spot::Small => match bead.split_once('b') {
+            Some((_, n)) => format!("Small bead {n} of 10"),
+            // p2 to p4: the three small beads above the cross.
+            None => format!("Small bead {} of 3", bead[1..].parse::<u32>().unwrap_or(2).saturating_sub(1)),
+        },
+    })
+}
+
+/// What to show and what to say when it is time to move from one bead to the
+/// next. `from` is None before the first prayer.
+fn move_words(from: Option<&str>, to: &str) -> Option<(&'static str, &'static str)> {
+    let kind = spot(to)?;
+    if from == Some(to) {
+        return Some(match kind {
+            Spot::Cross => ("Stay on the cross", "Stay on the cross."),
+            Spot::Chain => ("Stay on the chain", "Stay on the chain."),
+            _ => ("Stay on this bead", "Stay on this bead."),
+        });
+    }
+    Some(match kind {
+        Spot::Cross if from.is_none() => ("Hold the cross", "Hold the cross."),
+        Spot::Cross => ("Back to the cross", "Back to the cross."),
+        Spot::Medal => ("Move to the medal", "Move to the medal."),
+        Spot::Big => ("Move to the big bead", "Move to the big bead."),
+        Spot::Small => ("Move to the next small bead", "Next small bead."),
+        Spot::Chain => ("Move to the chain, between the beads", "Hold the chain, between the beads."),
+        Spot::Knot if to == "k1" => ("Move to the first knot", "Move to the first knot."),
+        Spot::Knot => ("Move to the next knot", "Next knot."),
+    })
 }
 
 /// How long the bell is left to ring before the voice comes in. It goes on
@@ -824,6 +915,8 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
         silence: 0.0,
         chapter: Some(title.clone()),
         seconds: setup.pace.intro,
+        here: None,
+        next_move: None,
     });
 
     let mut seen: BTreeSet<String> = BTreeSet::new();
@@ -899,13 +992,19 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
         if bell {
             seconds += BELL_LEAD;
         }
+        let here = bead.as_deref().filter(|_| style.words.guide).and_then(here_words);
         scenes.push(Scene {
             id: format!("{i:03}"),
             kind: SceneKind::Prayer,
             number: Some(i + 1),
             place: if style.words.place {
+                // With the big words for beginners, the bead is said there already.
+                // A reading keeps its place line: it is the reading's reference.
+                let said_big = here.is_some() && st.prayer != "reading";
                 match st.mystery {
+                    Some(d) if said_big => format!("Decade {d}"),
                     Some(d) => format!("Decade {d} · {}", st.place),
+                    None if said_big => String::new(),
                     None => st.place,
                 }
             } else {
@@ -940,6 +1039,8 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
             silence: st.silence,
             chapter,
             seconds,
+            here,
+            next_move: None,
         });
     }
 
@@ -985,6 +1086,8 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
         silence: 0.0,
         chapter: None,
         seconds: setup.pace.outro,
+        here: None,
+        next_move: None,
     });
 
     drop(picture);
@@ -996,6 +1099,29 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
             Devotion::Own => "The name of the part is shown there instead.",
         };
         warnings.push(format!("{} not found: {}. {instead}", if names.len() == 1 { "Picture" } else { "Pictures" }, names.join(", ")));
+    }
+
+    // For beginners: at the end of each prayer, where to move next.
+    for i in 0..scenes.len().saturating_sub(1) {
+        let (a, b) = (&scenes[i], &scenes[i + 1]);
+        if !matches!(a.kind, SceneKind::Intro | SceneKind::Prayer) || b.kind != SceneKind::Prayer {
+            continue;
+        }
+        let Some(to) = b.bead.clone() else { continue };
+        let say = a.voice.on && a.voice.say_moves;
+        if !(a.words.guide || a.pace.click || say) {
+            continue;
+        }
+        let from = if a.kind == SceneKind::Intro { None } else { a.bead.as_deref() };
+        let Some((show, said)) = move_words(from, &to) else { continue };
+        let extra = MOVE_HOLD + if say { CLICK_LEAD + spoken_seconds(&[said.to_string()], a.voice.speed) } else { 0.0 };
+        let m = Move { to, show: show.into(), say: say.then(|| said.into()), click: a.pace.click, guide: a.words.guide };
+        // The opening title's time is its whole length already; a prayer's is a guess from its words.
+        let guessed = a.kind == SceneKind::Prayer;
+        scenes[i].next_move = Some(m);
+        if guessed {
+            scenes[i].seconds += extra;
+        }
     }
 
     let mut first_scene: BTreeMap<String, usize> = BTreeMap::new();
@@ -1227,6 +1353,68 @@ mod tests {
         // The Hail Mary's words show the first time only. The lines are still there for the voice.
         let hail: Vec<&Scene> = p.scenes.iter().filter(|s| s.prayer.as_deref() == Some("hailmary")).collect();
         assert!(hail[0].show_lines && !hail[1].show_lines && hail[1].lines.len() == 8);
+    }
+
+    #[test]
+    fn beginners_are_told_where_to_move() {
+        let p = plan(json!({ "words": { "guide": true }, "prayers": { "readings": { "2": "A scene." } } }));
+        // The move after the last prayer said on a bead.
+        let after = |bead: &str| {
+            let i = p.scenes.iter().rposition(|s| s.bead.as_deref() == Some(bead)).unwrap();
+            p.scenes[i].next_move.as_ref().map(|m| m.show.clone())
+        };
+        let first_on = |bead: &str| p.scenes.iter().position(|s| s.bead.as_deref() == Some(bead)).unwrap();
+        assert_eq!(p.scenes[0].next_move.as_ref().map(|m| m.show.as_str()), Some("Hold the cross"), "from the opening title");
+        assert_eq!(p.scenes[first_on("cross")].next_move.as_ref().map(|m| m.show.as_str()), Some("Stay on the cross"), "the Creed is said there too");
+        assert_eq!(p.scenes[first_on("cross") + 1].next_move.as_ref().map(|m| m.show.as_str()), Some("Move to the big bead"));
+        assert_eq!(after("p1").as_deref(), Some("Move to the next small bead"));
+        assert_eq!(after("p4").as_deref(), Some("Move to the chain, between the beads"));
+        assert_eq!(after("d1b10").as_deref(), Some("Move to the chain, between the beads"));
+        assert_eq!(after("g1").as_deref(), Some("Move to the big bead"));
+        assert_eq!(after("g5").as_deref(), Some("Move to the medal"));
+        assert_eq!(after("medal").as_deref(), Some("Back to the cross"));
+        // A reading is heard on the big bead, and the Our Father is said on the same one.
+        let reading = p.scenes.iter().position(|s| s.prayer.as_deref() == Some("reading")).unwrap();
+        assert_eq!(p.scenes[reading].next_move.as_ref().map(|m| m.show.as_str()), Some("Stay on this bead"));
+        assert_eq!(p.scenes[reading].place, "Decade 2 · John 2:1-11", "a reading keeps its reference");
+        // The last prayer has nowhere to go.
+        let last = p.scenes.iter().rposition(|s| s.kind == SceneKind::Prayer).unwrap();
+        assert!(p.scenes[last].next_move.is_none());
+        // The big words for each bead, and the small line no longer says it twice.
+        let here = |bead: &str| p.scenes[first_on(bead)].here.clone();
+        assert_eq!(here("cross").as_deref(), Some("The cross"));
+        assert_eq!(here("p3").as_deref(), Some("Small bead 2 of 3"));
+        assert_eq!(here("L2").as_deref(), Some("Big bead"));
+        assert_eq!(here("d3b10").as_deref(), Some("Small bead 10 of 10"));
+        assert_eq!(here("g2").as_deref(), Some("The chain, no bead"));
+        assert_eq!(here("medal").as_deref(), Some("The medal"));
+        assert_eq!(p.scenes[first_on("d3b10")].place, "Decade 3");
+        // Seen only: nothing is said, and there is no click.
+        assert!(p.scenes.iter().filter_map(|s| s.next_move.as_ref()).all(|m| m.guide && m.say.is_none() && !m.click));
+
+        // Off unless asked for.
+        let plain = plan(json!({}));
+        assert!(plain.scenes.iter().all(|s| s.next_move.is_none() && s.here.is_none()));
+        assert_eq!(plain.scenes[plain.scenes.iter().position(|s| s.bead.as_deref() == Some("d3b10")).unwrap()].place, "Decade 3 · Small bead 10 of 10");
+        // Said aloud, with nothing on screen.
+        let said = plan(json!({ "voice": { "sayMoves": true } }));
+        let m = said.scenes.iter().find(|s| s.bead.as_deref() == Some("d1b1")).and_then(|s| s.next_move.clone()).unwrap();
+        assert_eq!((m.say.as_deref(), m.guide, m.click), (Some("Next small bead."), false, false));
+        assert!(said.scenes.iter().all(|s| s.here.is_none()));
+        // With no voice there is nothing to say it.
+        let quiet = plan(json!({ "voice": { "on": false, "sayMoves": true } }));
+        assert!(quiet.scenes.iter().all(|s| s.next_move.is_none()));
+
+        // On a prayer rope: knots.
+        let rope = plan(json!({ "prayers": { "devotion": "jesus-prayer" }, "words": { "guide": true } }));
+        let after = |bead: &str| {
+            let i = rope.scenes.iter().rposition(|s| s.bead.as_deref() == Some(bead)).unwrap();
+            rope.scenes[i].next_move.as_ref().map(|m| m.show.clone())
+        };
+        assert_eq!(rope.scenes[rope.scenes.iter().position(|s| s.bead.as_deref() == Some("cross")).unwrap()].next_move.as_ref().map(|m| m.show.as_str()), Some("Move to the first knot"));
+        assert_eq!(after("k1").as_deref(), Some("Move to the next knot"));
+        assert_eq!(after("k33").as_deref(), Some("Back to the cross"));
+        assert_eq!(rope.scenes[rope.scenes.iter().position(|s| s.bead.as_deref() == Some("k5")).unwrap()].here.as_deref(), Some("Knot 5 of 33"));
     }
 
     #[test]

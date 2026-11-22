@@ -3,7 +3,7 @@
 //! of video frames, so sound and picture can never drift apart.
 
 use crate::error::{Error, Result};
-use crate::plan::{Plan, SceneKind, BELL_LEAD};
+use crate::plan::{Plan, SceneKind, BELL_LEAD, CLICK_LEAD, MOVE_HOLD};
 use crate::speech::{write_pcm, Clip, PartKind, Script, SR};
 use crate::tools;
 use std::path::{Path, PathBuf};
@@ -57,16 +57,54 @@ fn rms(samples: impl Iterator<Item = f32>) -> f32 {
     }
 }
 
+/// How loud the click is against the voice, measured over its first 30
+/// milliseconds the same way as the voice. Soft: well under the words.
+const CLICK_UNDER_VOICE: f32 = 0.45;
+/// With no voice to measure against, the click is this loud.
+const CLICK_ALONE_RMS: f32 = 0.04;
+
+/// A soft click, like a wooden bead touching the next one: when it is time to
+/// move your fingers. Made here, so it costs nothing. A few short tones that
+/// die away within a tenth of a second. Returned at full scale.
+pub fn click_tone() -> Vec<f32> {
+    // (pitch, how loud, how many seconds to fall to about a third)
+    const PARTIALS: [(f32, f32, f32); 3] = [(900.0, 0.7, 0.016), (1750.0, 1.0, 0.010), (2900.0, 0.45, 0.006)];
+    let n = (0.12 * SR as f32) as usize;
+    let attack = (0.0015 * SR as f32) as usize;
+    let mut out: Vec<f32> = (0..n)
+        .map(|i| {
+            let t = i as f32 / SR as f32;
+            let tone: f32 = PARTIALS.iter().map(|(hz, amp, decay)| amp * (-t / decay).exp() * (std::f32::consts::TAU * hz * t).sin()).sum();
+            let rise = if i < attack { 0.5 - 0.5 * (std::f32::consts::PI * i as f32 / attack as f32).cos() } else { 1.0 };
+            tone * rise
+        })
+        .collect();
+    let peak = out.iter().fold(0.0f32, |m, s| m.max(s.abs())).max(1e-6);
+    out.iter_mut().for_each(|s| *s /= peak);
+    out
+}
+
 /// Mix the bell in at each mark, a little softer than the voice around it.
 fn place_bells(samples: &mut Vec<i16>, marks: &[usize]) {
+    mix_in(samples, marks, &bell_tone(), 2.0, BELL_UNDER_VOICE, BELL_ALONE_RMS);
+}
+
+/// Mix the click in at each mark, well under the voice.
+fn place_clicks(samples: &mut Vec<i16>, marks: &[usize]) {
+    mix_in(samples, marks, &click_tone(), 0.03, CLICK_UNDER_VOICE, CLICK_ALONE_RMS);
+}
+
+/// Mix `tone` in at each mark. Its first `head` seconds are made `under` times
+/// as loud as the voice, measured where the voice speaks, or `alone` loud when
+/// there is no voice.
+fn mix_in(samples: &mut Vec<i16>, marks: &[usize], tone: &[f32], head: f32, under: f32, alone: f32) {
     if marks.is_empty() {
         return;
     }
     // The voice's level, measured only where it speaks.
     let voice = rms(samples.iter().filter(|s| s.unsigned_abs() > 300).map(|s| *s as f32 / i16::MAX as f32));
-    let target = if voice > 0.0 { voice * BELL_UNDER_VOICE } else { BELL_ALONE_RMS };
-    let tone = bell_tone();
-    let head = rms(tone.iter().take(2 * SR as usize).copied()).max(1e-6);
+    let target = if voice > 0.0 { voice * under } else { alone };
+    let head = rms(tone.iter().take((head * SR as f32) as usize).copied()).max(1e-6);
     let gain = target / head;
     for &at in marks {
         if samples.len() < at + tone.len() {
@@ -89,6 +127,11 @@ pub struct SceneTiming {
     pub announce: Option<(f32, f32)>,
     /// When the prayer itself is said.
     pub prayer: Option<(f32, f32)>,
+    /// When it is time to move to the next bead, in seconds from the start of
+    /// the scene. The click sounds here and the move is shown from here on.
+    pub move_at: Option<f32>,
+    /// When the voice says where to move: start and end.
+    pub move_said: Option<(f32, f32)>,
 }
 
 #[derive(Clone, Debug)]
@@ -141,6 +184,8 @@ pub fn assemble(plan: &Plan, script: &Script, clips: &[Clip]) -> Timeline {
     // Where a bell rings, as a place in the whole sound track. Mixed in at the
     // end, once the voice's level is known.
     let mut bells: Vec<usize> = Vec::new();
+    // Where a click says it is time to move to the next bead.
+    let mut clicks: Vec<usize> = Vec::new();
 
     for (i, scene) in plan.scenes.iter().enumerate() {
         let mut buf: Vec<i16> = Vec::new();
@@ -196,10 +241,30 @@ pub fn assemble(plan: &Plan, script: &Script, clips: &[Clip]) -> Timeline {
                         timing.prayer = Some((timing.prayer.map(|p| p.0).unwrap_or(start), now(&buf)));
                         said_prayer = true;
                     }
+                    // Said at the very end, below.
+                    PartKind::Move => {}
                 }
             }
             silence(&mut buf, (scene.pace.after + sway(i) * scene.pace.vary).max(0.05));
             silence(&mut buf, scene.silence);
+        }
+        // For beginners: time to move to the next bead. A click, the voice
+        // saying where, and a moment to move before the next prayer.
+        if let Some(mv) = &scene.next_move {
+            timing.move_at = Some(now(&buf));
+            if mv.click {
+                clicks.push(samples.len() + buf.len());
+            }
+            if let Some(part) = parts.iter().find(|p| p.kind == PartKind::Move) {
+                if mv.click {
+                    silence(&mut buf, CLICK_LEAD);
+                }
+                let start = now(&buf);
+                buf.extend_from_slice(&clips[part.clip].samples);
+                has_sound = true;
+                timing.move_said = Some((start, now(&buf)));
+            }
+            silence(&mut buf, MOVE_HOLD);
         }
         // Round the scene up to whole frames, measured from the very start so nothing adds up.
         let n = ((buf.len() as u64 * fps).div_ceil(SR as u64)).max(1);
@@ -213,6 +278,7 @@ pub fn assemble(plan: &Plan, script: &Script, clips: &[Clip]) -> Timeline {
     // A bell near the very end rings on past it: keep the sound as long as the frames.
     let length = samples.len();
     place_bells(&mut samples, &bells);
+    place_clicks(&mut samples, &clicks);
     samples.truncate(length);
     Timeline { fps: plan.stage.fps, scenes, samples, has_sound }
 }
@@ -398,6 +464,50 @@ mod tests {
         let early = rms(tone[..SR as usize].iter().copied());
         let late = rms(tone[4 * SR as usize..5 * SR as usize].iter().copied());
         assert!(late < early * 0.3, "it fades: {early} then {late}");
+    }
+
+    #[test]
+    fn beginners_hear_a_click_then_where_to_move() {
+        let doc = json!({ "pace": { "click": true }, "voice": { "sayMoves": true }, "prayers": { "lastDecade": 1 } });
+        let p = plan(doc);
+        let s = script(&p, &[]);
+        let t = assemble(&p, &s, &fake_clips(&s, 2.0));
+        let hail = p.scenes.iter().position(|sc| sc.bead.as_deref() == Some("d1b1")).unwrap();
+        let sc = &t.scenes[hail];
+        // The prayer, its usual quiet, then the move: the click, a breath, the words, a moment to move.
+        assert_eq!(sc.prayer, Some((0.30, 2.30)));
+        assert_eq!(sc.move_at, Some(3.0));
+        assert_eq!(sc.move_said, Some((3.0 + CLICK_LEAD, 5.0 + CLICK_LEAD)));
+        assert_eq!(sc.frames, ((5.0 + CLICK_LEAD + MOVE_HOLD) * 30.0).ceil() as u64);
+        // The click is heard where the voice is quiet, and softer than the voice.
+        let at = |seconds: f32| (sc.start_frame * SR as u64 / 30) as usize + (seconds * SR as f32) as usize;
+        let click = &t.samples[at(3.0)..at(3.0 + 0.03)];
+        assert!(click.iter().any(|x| *x != 0), "the click is there");
+        let level = |s: &[i16]| rms(s.iter().map(|x| *x as f32));
+        assert!(level(click) < level(&t.samples[at(0.5)..at(2.0)]), "softer than the voice");
+        // The opening title ends with a move too: hold the cross.
+        assert!(t.scenes[0].move_at.is_some() && t.scenes[0].move_said.is_some());
+        // The last prayer has nowhere to move to.
+        let last = p.scenes.iter().rposition(|sc| sc.kind == SceneKind::Prayer).unwrap();
+        assert!(t.scenes[last].move_at.is_none());
+
+        // Only the click: no words, the same moment to move.
+        let p = plan(json!({ "pace": { "click": true }, "prayers": { "lastDecade": 1 } }));
+        let s = script(&p, &[]);
+        let t = assemble(&p, &s, &fake_clips(&s, 2.0));
+        assert_eq!(t.scenes[hail].move_at, Some(3.0));
+        assert_eq!(t.scenes[hail].move_said, None);
+        assert_eq!(t.scenes[hail].frames, ((3.0 + MOVE_HOLD) * 30.0).ceil() as u64);
+    }
+
+    #[test]
+    fn the_click_is_short_and_soft_at_the_start() {
+        let tone = click_tone();
+        assert!(tone.len() < SR as usize / 5, "under a fifth of a second");
+        assert!(tone[0].abs() < 1e-3, "no hard edge");
+        let early = rms(tone[..(0.01 * SR as f32) as usize].iter().copied());
+        let late = rms(tone[(0.08 * SR as f32) as usize..].iter().copied());
+        assert!(late < early * 0.05, "it is gone almost at once: {early} then {late}");
     }
 
     #[test]

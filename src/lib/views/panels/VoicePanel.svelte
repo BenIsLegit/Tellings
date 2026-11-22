@@ -133,6 +133,12 @@
     </div>
     <Setting path="voice.speed" label="Speed" kind="number" min={0.6} max={1.6} step={0.05} unit="x" help="1 is the pace of the first video. Lower is slower." />
     <Setting path="voice.announce" label="Say the name of each mystery" kind="toggle" />
+    <Setting
+      path="voice.sayMoves"
+      label="Say where to move"
+      kind="toggle"
+      help="For beginners. At the end of each prayer the voice says “Next small bead.”, “Move to the big bead.” and so on. Each phrase is recorded once, a few credits."
+    />
   </Group>
 
   <Group title="Variety" testid="voice-variety-group" note="A prayer said many times does not have to sound the same every time. Pick what a choice covers in the bar above: “Every Hail Mary” is a good place to start.">

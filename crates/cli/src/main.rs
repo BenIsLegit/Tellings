@@ -19,7 +19,9 @@ pvc - make a follow-along prayer video
   pvc show  [setup] [changes]    what the video will be, and what it will cost
   pvc make  [setup] [changes]    make it
   pvc frame [setup] --scene 12 --to still.png [changes]
-                                 draw one moment of the video as a picture
+                                 draw one moment of the video as a picture.
+                                 Add --moving for the end of that prayer, where
+                                 words.guide says where to move
   pvc rerecord [setup] --scene d1b3 [changes]
                                  throw away the kept recording on one bead, so
                                  the next video records it afresh
@@ -74,10 +76,12 @@ struct Args {
     json: bool,
     markdown: bool,
     refresh: bool,
+    /// `pvc frame --moving`: draw the moment to move on, for words.guide.
+    moving: bool,
 }
 
 fn parse_args(raw: Vec<String>) -> Result<Args> {
-    let mut a = Args { command: String::new(), words: vec![], sets: vec![], rules: vec![], to: None, scene: None, approve: 0, date: None, json: false, markdown: false, refresh: false };
+    let mut a = Args { command: String::new(), words: vec![], sets: vec![], rules: vec![], to: None, scene: None, approve: 0, date: None, json: false, markdown: false, refresh: false, moving: false };
     let mut it = raw.into_iter();
     let need = |it: &mut std::vec::IntoIter<String>, flag: &str| it.next().ok_or_else(|| Error::other(format!("{flag} needs something after it. Run: pvc help")));
     let pair = |text: String, flag: &str| -> Result<(String, String)> {
@@ -101,6 +105,7 @@ fn parse_args(raw: Vec<String>) -> Result<Args> {
             }
             "--date" => a.date = Some(need(&mut it, "--date")?),
             "--json" => a.json = true,
+            "--moving" => a.moving = true,
             "--markdown" => a.markdown = true,
             "--refresh" => a.refresh = true,
             "-h" | "--help" => a.command = "help".into(),
@@ -431,7 +436,12 @@ fn run(a: Args) -> Result<i32> {
             let target = PathBuf::from(a.to.clone().unwrap_or_else(|| "still.png".into()));
             let work = paths.work().join(format!("frame-{}", std::process::id()));
             let browser = tools::find_browser(&paths.settings())?;
-            let shot = frames::Shot { scene, line: if plan.scenes[scene].words.follow { Some(0) } else { None } };
+            let moving = a.moving && plan.scenes[scene].next_move.as_ref().is_some_and(|m| m.guide);
+            if a.moving && !moving {
+                println!("Note: scene {scene} has no move to show. Turn on words.guide to see one.");
+            }
+            let line = if plan.scenes[scene].words.follow && !moving { Some(0) } else { None };
+            let shot = frames::Shot { scene, line, moving };
             let result = frames::shoot(&browser, &work, &plan, &[shot], &work.join("stills"), |_, _| true);
             let taken = match result {
                 Ok(t) => t,

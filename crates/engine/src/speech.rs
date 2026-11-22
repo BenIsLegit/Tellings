@@ -268,6 +268,8 @@ pub enum PartKind {
     /// Naming the mystery.
     Announce,
     Prayer,
+    /// Where to move next, said at the end of a prayer: "Next small bead."
+    Move,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -430,6 +432,14 @@ pub fn script(plan: &Plan, search: &[PathBuf]) -> Script {
                     parts.push(Part { clip, kind: PartKind::Prayer, first_line: 0 });
                 }
             }
+        }
+        // Where to move next, said after the prayer, and after the opening title.
+        // Said even where the voice has dropped out of the prayer itself.
+        if let Some(say) = scene.next_move.as_ref().and_then(|m| m.say.as_ref()).filter(|_| v.on) {
+            let lead = VoiceRef::of(v, scene.speaker.clone().unwrap_or_else(|| v.name.clone()), if scene.speaker.is_some() { None } else { v.id.clone() });
+            let speed = v.exact_speedup.map(Speed::Exact).unwrap_or(Speed::Pace(v.speed));
+            let clip = b.speech(lead, std::slice::from_ref(say), speed, v, false);
+            parts.push(Part { clip, kind: PartKind::Move, first_line: 0 });
         }
         b.out.scenes.push(parts);
     }

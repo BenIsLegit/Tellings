@@ -62,6 +62,11 @@
 .pvc-beads .bead.now .halo { opacity: .9; }
 .pvc-beads .bead.cross .halo { stroke-width: 7; stroke-linejoin: round; opacity: 0; }
 .pvc-beads .bead.cross.now .halo { opacity: .35; }
+/* For beginners: the bead to move to next, ringed with a broken gold line. */
+.pvc-beads .bead.next .halo { opacity: 1; stroke-width: 2.4; stroke-dasharray: 3 2.2; }
+.pvc-beads .bead.next .glow { opacity: .22; }
+.pvc-beads .bead.cross.next .halo { opacity: .5; stroke-dasharray: none; }
+.pvc-beads .bead.gap.next .dot { opacity: 1; stroke-dasharray: 5 3; }
 .pvc-beads .bead .inlay { fill: none; stroke: var(--ink); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 .pvc-beads .bead.done .inlay, .pvc-beads .bead.now .inlay { stroke: var(--ground); }
 .pvc-beads .bead .ring { fill: none; stroke: var(--ink); stroke-width: 3; }
@@ -99,6 +104,10 @@
 .pvc-col > * { flex: none; }
 .pvc-side { position: relative; width: 100%; border-radius: calc(var(--u) * 28px); overflow: hidden; background: var(--surface); box-shadow: inset 0 0 0 calc(var(--u) * 3px) var(--line); }
 .pvc-col .where { font-size: calc(var(--t) * 46px); line-height: 1.3; color: var(--muted); }
+/* For beginners: the bead you are on, in big words, and where to move when the prayer is done.
+   Sized by --g, not --t, so it stays big when a long prayer's words are made smaller. */
+.pvc-col .guide { align-self: flex-start; font-weight: 500; font-size: calc(var(--g) * 64px); line-height: 1.2; color: var(--brass); letter-spacing: .01em; }
+.pvc-col .guide.moving { background: var(--brass); color: var(--ground); padding: calc(var(--g) * 10px) calc(var(--g) * 30px); border-radius: calc(var(--g) * 18px); }
 .pvc-col .title { font-family: var(--display); font-weight: 400; font-size: calc(var(--t) * 128px); line-height: 1.02; text-wrap: balance; }
 .pvc-col .pips { display: flex; gap: calc(var(--t) * 14px); }
 .pvc-col .pip { width: calc(var(--t) * 36px); height: calc(var(--t) * 36px); border-radius: 50%; border: calc(var(--t) * 4px) solid var(--ink); }

@@ -67,6 +67,10 @@ export interface Scene {
   muted: boolean;
   chapter: string | null;
   seconds: number;
+  /** For beginners, in big words: the bead your fingers are on. Only with words.guide. */
+  here: string | null;
+  /** For beginners: where to move when this prayer is done. */
+  nextMove: { to: string; show: string; say: string | null; click: boolean; guide: boolean } | null;
 }
 
 export interface Plan {

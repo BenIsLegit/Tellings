@@ -143,6 +143,19 @@ A list of your own prayers is long, so write it in a setup file (`pvc make my-pr
 
 The rope's knots are the section `round-1`. Its Sign of the Cross is `opening`, its Amen is `closing`.
 
+### For beginners: which bead, and when to move
+
+```
+--set words.guide=true                     big gold words: "Big bead", "Small bead 4 of 10", "The chain, no bead".
+                                           When a prayer ends: "Move to the big bead", and that bead is ringed
+--set pace.click=true                      a soft click when it is time to move. Free
+--set voice.sayMoves=true                  the voice says it: "Next small bead." About ten short phrases, recorded once
+pvc make glorious --set words.guide=true --set pace.click=true --set voice.sayMoves=true    all three
+pvc frame glorious --scene 10 --moving --set words.guide=true                              see the moment to move
+```
+
+The `beginner` preset turns all three on. Each is a setting that narrows, so a rule can turn one off for part of the video.
+
 ### A bell
 
 ```

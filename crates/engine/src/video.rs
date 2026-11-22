@@ -4,10 +4,10 @@
 //! one before. The pieces are then joined and the sound laid on top. This is how
 //! the first video was made (`prototype/render.py`), with the same settings.
 
-use crate::audio::Timeline;
+use crate::audio::{SceneTiming, Timeline};
 use crate::error::{Error, Result};
 use crate::frames::Shot;
-use crate::plan::{Plan, SceneKind};
+use crate::plan::{Plan, Scene, SceneKind};
 use crate::setup::Transition;
 use crate::tools;
 use std::collections::BTreeMap;
@@ -25,44 +25,71 @@ pub struct Span {
 }
 
 /// Work out which stills are needed and for how long. Most scenes are one still.
-/// A scene that follows along is one still for each line.
+/// A scene that follows along is one still for each line. A scene that shows
+/// beginners where to move ends on one more still from the moment to move.
 pub fn spans(plan: &Plan, timeline: &Timeline) -> Vec<Span> {
     let fps = plan.stage.fps as f32;
     let mut out: Vec<Span> = Vec::new();
     for (i, scene) in plan.scenes.iter().enumerate() {
+        let first = out.len();
         let t = &timeline.scenes[i];
         let scene_fade = match scene.pace.transition {
             Transition::Fade => (scene.pace.fade * fps).round() as u64,
             Transition::Cut => 0,
         };
-        let follow = scene.kind == SceneKind::Prayer && scene.words.follow && scene.show_lines && scene.lines.len() > 1 && t.line_starts.len() == scene.lines.len();
-        if !follow {
-            out.push(Span { shot: Shot { scene: i, line: None }, frames: t.frames, fade: scene_fade });
-            continue;
-        }
-        // Where each line's still begins, in frames from the start of the scene.
-        let mut starts: Vec<(Option<usize>, u64)> = Vec::new();
-        let first = (t.line_starts[0] * fps).round() as u64;
-        if t.announce.is_some() && first > 0 {
-            // While the mystery is being named, no line is lit yet.
-            starts.push((None, 0));
-            starts.push((Some(0), first));
-        } else {
-            starts.push((Some(0), 0));
-        }
-        for k in 1..scene.lines.len() {
-            let at = (t.line_starts[k] * fps).round() as u64;
-            let after_last = starts.last().unwrap().1 + 1;
-            starts.push((Some(k), at.max(after_last)));
-        }
-        starts.retain(|(_, at)| *at < t.frames);
-        let line_fade = if scene_fade > 0 { 3 } else { 0 };
-        for (j, (line, at)) in starts.iter().enumerate() {
-            let end = starts.get(j + 1).map(|s| s.1).unwrap_or(t.frames);
-            out.push(Span { shot: Shot { scene: i, line: *line }, frames: end - at, fade: if j == 0 { scene_fade } else { line_fade } });
+        scene_spans(scene, t, i, fps, scene_fade, &mut out);
+        // The moment to move: cut the scene there, and end it on the still that says where to go.
+        let shows_move = scene.next_move.as_ref().is_some_and(|m| m.guide);
+        if let (true, Some(at)) = (shows_move, t.move_at) {
+            let at = (at * fps).round() as u64;
+            if at > 0 && at < t.frames {
+                let mut pos = 0;
+                let mut keep = out.len();
+                for (j, span) in out.iter_mut().enumerate().skip(first) {
+                    if pos + span.frames > at {
+                        span.frames = at - pos;
+                        keep = j + 1;
+                        break;
+                    }
+                    pos += span.frames;
+                }
+                out.truncate(keep);
+                out.retain(|s| s.frames > 0);
+                out.push(Span { shot: Shot { scene: i, line: None, moving: true }, frames: t.frames - at, fade: if scene_fade > 0 { 3 } else { 0 } });
+            }
         }
     }
     out
+}
+
+/// The stills of one scene before any move: one, or one for each line.
+fn scene_spans(scene: &Scene, t: &SceneTiming, i: usize, fps: f32, scene_fade: u64, out: &mut Vec<Span>) {
+    let follow = scene.kind == SceneKind::Prayer && scene.words.follow && scene.show_lines && scene.lines.len() > 1 && t.line_starts.len() == scene.lines.len();
+    if !follow {
+        out.push(Span { shot: Shot { scene: i, line: None, moving: false }, frames: t.frames, fade: scene_fade });
+        return;
+    }
+    // Where each line's still begins, in frames from the start of the scene.
+    let mut starts: Vec<(Option<usize>, u64)> = Vec::new();
+    let first = (t.line_starts[0] * fps).round() as u64;
+    if t.announce.is_some() && first > 0 {
+        // While the mystery is being named, no line is lit yet.
+        starts.push((None, 0));
+        starts.push((Some(0), first));
+    } else {
+        starts.push((Some(0), 0));
+    }
+    for k in 1..scene.lines.len() {
+        let at = (t.line_starts[k] * fps).round() as u64;
+        let after_last = starts.last().unwrap().1 + 1;
+        starts.push((Some(k), at.max(after_last)));
+    }
+    starts.retain(|(_, at)| *at < t.frames);
+    let line_fade = if scene_fade > 0 { 3 } else { 0 };
+    for (j, (line, at)) in starts.iter().enumerate() {
+        let end = starts.get(j + 1).map(|s| s.1).unwrap_or(t.frames);
+        out.push(Span { shot: Shot { scene: i, line: *line, moving: false }, frames: end - at, fade: if j == 0 { scene_fade } else { line_fade } });
+    }
 }
 
 /// The stills a list of spans needs, each once.
@@ -251,6 +278,9 @@ pub fn captions(plan: &Plan, timeline: &Timeline) -> String {
             let end = t.line_starts.get(k + 1).copied().unwrap_or(end_of_prayer);
             add(at + start, at + end.max(start + 0.2).min(length), line);
         }
+        if let (Some((a, b)), Some(text)) = (t.move_said, scene.next_move.as_ref().and_then(|m| m.say.as_deref())) {
+            add(at + a, at + b, text);
+        }
     }
     out
 }
@@ -339,6 +369,36 @@ mod tests {
         assert_eq!(our_father[1].fade, 3);
         // The same Hail Mary line on different beads is a different still: the gold bead has moved.
         assert_eq!(shots(&sp).len(), sp.len());
+    }
+
+    #[test]
+    fn beginners_see_where_to_move_at_the_end_of_each_prayer() {
+        let (p, t) = made(json!({ "words": { "guide": true }, "prayers": { "opening": false, "closing": false, "lastDecade": 1, "fatima": false } }));
+        let sp = spans(&p, &t);
+        assert_eq!(sp.iter().map(|s| s.frames).sum::<u64>(), t.frames(), "the moves still add up to the whole video");
+        assert!(sp.iter().all(|s| s.frames >= 1));
+        // The title, then each prayer and its move, except the last prayer, which has nowhere to go.
+        let prayers = p.scenes.iter().filter(|s| s.kind == SceneKind::Prayer).count();
+        assert_eq!(sp.len(), 2 + 2 * prayers + 1 - 1);
+        let hail = p.scenes.iter().position(|s| s.bead.as_deref() == Some("d1b1")).unwrap();
+        let mine: Vec<&Span> = sp.iter().filter(|s| s.shot.scene == hail).collect();
+        assert_eq!(mine.len(), 2);
+        assert!(!mine[0].shot.moving && mine[1].shot.moving);
+        let move_frame = (t.scenes[hail].move_at.unwrap() * 30.0).round() as u64;
+        assert_eq!(mine[0].frames, move_frame);
+        assert_eq!(mine[1].fade, 3, "a quick change, not the slow fade between beads");
+        // Following along as well: the lines are cut short where the move begins.
+        let (p, t) = made(json!({ "words": { "guide": true, "follow": true }, "prayers": { "opening": false, "closing": false, "lastDecade": 1, "fatima": false } }));
+        let sp = spans(&p, &t);
+        assert_eq!(sp.iter().map(|s| s.frames).sum::<u64>(), t.frames());
+        assert_eq!(sp.iter().filter(|s| s.shot.moving).count(), p.scenes.iter().filter(|s| s.next_move.is_some()).count());
+        // A click and a spoken move with no big words make no extra still.
+        let (p, t) = made(json!({ "pace": { "click": true }, "voice": { "sayMoves": true }, "prayers": { "lastDecade": 1 } }));
+        let sp = spans(&p, &t);
+        assert!(sp.iter().all(|s| !s.shot.moving));
+        assert_eq!(sp.len(), p.scenes.len());
+        // The spoken move is in the captions.
+        assert!(captions(&p, &t).contains("Next small bead."));
     }
 
     #[test]

@@ -83,6 +83,7 @@ Can be set for part of the video with a rule.
 | `voice.together` | true \| false | With a second voice that answers: record both halves in one go, as one conversation, so the answer follows on. Only Eleven v4 and v3 can. It is kept for that pair of voices and reused, like any recording. |
 | `voice.dropAfter` | a number | 0 = the voice says every Hail Mary. 3 = it says the first three of each decade, then leaves the rest to you. |
 | `voice.announce` | true \| false | Say the name of each mystery aloud. |
+| `voice.sayMoves` | true \| false | For beginners: at the end of each prayer the voice says where to move, like "Next small bead." or "Move to the big bead." Each phrase is recorded once, a few credits, and reused. |
 
 ## The pace
 
@@ -102,6 +103,7 @@ Can be set for part of the video with a rule.
 | `pace.intro` | seconds | How long the opening title stays up. Whole video only. |
 | `pace.outro` | seconds | How long the ending stays up. Whole video only. |
 | `pace.bell` | true \| false | A soft bell where this choice begins. For the whole video: at the start of each section. For one section or one bead: once, there. The voice comes in three seconds after it. |
+| `pace.click` | true \| false | For beginners: a soft click at the end of each prayer, when it is time to move your fingers to the next bead. Made by the tool, so it costs nothing. |
 
 ## The words on screen
 
@@ -118,6 +120,7 @@ Can be set for part of the video with a rule.
 | `words.hints` | true \| false | Lines like "Many people offer this one for faith." |
 | `words.place` | true \| false | The line that says where your fingers are. |
 | `words.optionalLabel` | true \| false | The "Optional" label on optional prayers. |
+| `words.guide` | true \| false | For beginners: big, plain words for the bead you are on, like "Big bead" or "The chain, no bead". At the end of each prayer they say where to move next, and that bead is ringed. |
 
 ## The picture
 

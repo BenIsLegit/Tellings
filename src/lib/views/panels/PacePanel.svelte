@@ -29,6 +29,12 @@
       kind="toggle"
       help="Rings where this choice begins. For the whole video: at the start of each section. For one section or one bead: once, there. The voice comes in three seconds later."
     />
+    <Setting
+      path="pace.click"
+      label="A soft click when it is time to move"
+      kind="toggle"
+      help="For beginners. A quiet click at the end of each prayer, when your fingers go to the next bead. Costs nothing."
+    />
   </Group>
 
   <Group title="Opening and ending" testid="pace-ends-group" note="These two are for the whole video.">
