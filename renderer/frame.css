@@ -85,6 +85,9 @@
 .pvc-beads.mat .bead.round .dot { fill: url(#pvc-mat); stroke: none; }
 .pvc-beads.mat .bead.round.done .dot { fill: url(#pvc-mat); opacity: .4; }
 .pvc-beads.mat .bead.round.now .dot { fill: var(--brass); opacity: 1; }
+/* The cross is made of the same stuff, so it is never drawn hollow before it is prayed on. */
+.pvc-beads.mat .bead.cross:not(.done):not(.now) .dot { fill: url(#pvc-mat); stroke: none; }
+.pvc-beads.mat .bead.cross .inlay { stroke: var(--ground); }
 .pvc-beads .bead .knot { fill: none; stroke: var(--ground); stroke-width: 1; stroke-linecap: round; opacity: .7; }
 .pvc-beads .bead.now .knot { opacity: .5; }
 /* A knot drawn in outline: the crossing is drawn in the words' color, until the knot is filled. */

@@ -114,8 +114,9 @@
         // A Latin cross with the round St. Benedict medal where the arms meet.
         return { d: latin + circlePath(0, -11, 8.5), inlay: circlePath(0, -11, 5) + "M0 -14.5V-7.5M-3.5 -11H3.5" };
       case "orthodox":
-        // Three bars: the title board, the arms, and the slanted footrest.
-        return { d: "M-3.5 -29H3.5V29H-3.5ZM-8 -24H8V-19H-8ZM-17 -13H17V-7H-17ZM-11 7L11 14V19.5L-11 12.5Z" };
+        // Three bars: the title board, the arms, and the slanted footrest. One outline,
+        // so no bar is seen through another.
+        return { d: "M-3.5 -29H3.5V-24H8V-19H3.5V-13H17V-7H3.5V11.61L11 14V19.5L3.5 17.11V29H-3.5V14.89L-11 12.5V7L-3.5 9.39V-7H-17V-13H-3.5V-19H-8V-24H-3.5Z" };
       case "greek":
         return { d: "M-4.5 -29H4.5V-13.5H20V-4.5H4.5V11H-4.5V-4.5H-20V-13.5H-4.5Z" };
       case "celtic":
