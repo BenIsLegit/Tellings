@@ -102,26 +102,44 @@ pub fn shots(spans: &[Span]) -> Vec<Shot> {
 
 const TO_YUV: &str = "format=rgb24,scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv420p,loop=-1:1";
 
-fn encode_one(ffmpeg: &Path, fps: u32, quality: u8, cur: &Path, prev: Option<&Path>, span: &Span, first: bool, last: bool, out: &Path) -> Result<()> {
-    let n = span.frames;
-    let fade = span.fade.min(n.saturating_sub(1));
+/// One piece of the video: a still held for its span, faded in from the still
+/// before. `then` is the still that says where to move, when the scene ends on
+/// one: it goes in the same piece, so it costs only the small change and not a
+/// whole new picture.
+fn encode_one(ffmpeg: &Path, fps: u32, quality: u8, cur: &Path, prev: Option<&Path>, span: &Span, then: Option<(&Path, &Span)>, first: bool, last: bool, out: &Path) -> Result<()> {
+    let n1 = span.frames;
+    let fade = span.fade.min(n1.saturating_sub(1));
+    // The move still, and the frames of quick change into it, which are part of its own span.
+    let (n2, fade2) = then.map(|(_, s)| (s.frames, s.fade.min(s.frames.saturating_sub(1)))).unwrap_or((0, 0));
+    let n = n1 + n2;
     let rate = fps.to_string();
+    let per = |frames: u64| frames as f64 / fps as f64;
     let mut cmd = tools::command(ffmpeg);
     cmd.args(["-y", "-hide_banner", "-loglevel", "error"]);
+    // The still itself runs on under the change into the move still.
+    let held = n1 + fade2;
+    let mut inputs = 0;
     let mut graph = match prev.filter(|_| fade > 0 && !first) {
         Some(prev) => {
             cmd.args(["-framerate", &rate, "-i"]).arg(prev).args(["-framerate", &rate, "-i"]).arg(cur);
+            inputs = 2;
             format!(
-                "[0]{TO_YUV},trim=end_frame={fade},setpts=PTS-STARTPTS[a];[1]{TO_YUV},trim=end_frame={n},setpts=PTS-STARTPTS[b];[a][b]xfade=transition=fade:duration={:.5}:offset=0",
-                fade as f64 / fps as f64
+                "[0]{TO_YUV},trim=end_frame={fade},setpts=PTS-STARTPTS[a];[1]{TO_YUV},trim=end_frame={held},setpts=PTS-STARTPTS[b];[a][b]xfade=transition=fade:duration={:.5}:offset=0",
+                per(fade)
             )
         }
         None => {
             cmd.args(["-framerate", &rate, "-i"]).arg(cur);
-            format!("[0]{TO_YUV},trim=end_frame={n},setpts=PTS-STARTPTS")
+            inputs += 1;
+            format!("[0]{TO_YUV},trim=end_frame={held},setpts=PTS-STARTPTS")
         }
     };
-    let seconds = n as f64 / fps as f64;
+    if let Some((moving, _)) = then {
+        cmd.args(["-framerate", &rate, "-i"]).arg(moving);
+        let join = if fade2 > 0 { format!("xfade=transition=fade:duration={:.5}:offset={:.5}", per(fade2), per(n1)) } else { "concat=n=2:v=1:a=0".into() };
+        graph = format!("{graph}[still];[{inputs}]{TO_YUV},trim=end_frame={n2},setpts=PTS-STARTPTS[move];[still][move]{join}");
+    }
+    let seconds = per(n);
     if first {
         graph.push_str(&format!(",fade=t=in:st=0:d={:.3}", seconds.min(0.8)));
     }
@@ -145,6 +163,19 @@ fn encode_one(ffmpeg: &Path, fps: u32, quality: u8, cur: &Path, prev: Option<&Pa
     Ok(())
 }
 
+/// Which spans are made together: each span on its own, except that a still
+/// saying where to move goes in one piece with the still before it.
+fn pieces(spans: &[Span]) -> Vec<(usize, Option<usize>)> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < spans.len() {
+        let joined = spans.get(i + 1).filter(|s| s.shot.moving && s.shot.scene == spans[i].shot.scene && !spans[i].shot.moving);
+        out.push((i, joined.map(|_| i + 1)));
+        i += if joined.is_some() { 2 } else { 1 };
+    }
+    out
+}
+
 fn concat_line(path: &Path) -> String {
     format!("file '{}'\n", path.to_string_lossy().replace('\\', "/").replace('\'', "'\\''"))
 }
@@ -155,12 +186,13 @@ pub fn encode(ffmpeg: &Path, plan: &Plan, spans: &[Span], stills: &BTreeMap<Shot
     let dir = work.join("pieces");
     std::fs::create_dir_all(&dir)?;
     let fps = plan.stage.fps;
-    let n = spans.len();
     let still = |shot: &Shot| stills.get(shot).ok_or_else(|| Error::other("A still is missing."));
-    let files: Vec<PathBuf> = (0..n).map(|i| dir.join(format!("{i:05}.mp4"))).collect();
-    for i in 0..n {
-        still(&spans[i].shot)?;
+    for span in spans {
+        still(&span.shot)?;
     }
+    let groups = pieces(spans);
+    let n = groups.len();
+    let files: Vec<PathBuf> = (0..n).map(|i| dir.join(format!("{i:05}.mp4"))).collect();
 
     let next = AtomicUsize::new(0);
     let stop = AtomicBool::new(false);
@@ -170,14 +202,16 @@ pub fn encode(ffmpeg: &Path, plan: &Plan, spans: &[Span], stills: &BTreeMap<Shot
     std::thread::scope(|scope| {
         for _ in 0..workers {
             let tx = tx.clone();
-            let (next, stop, files) = (&next, &stop, &files);
+            let (next, stop, files, groups) = (&next, &stop, &files, &groups);
             scope.spawn(move || loop {
                 let i = next.fetch_add(1, Ordering::SeqCst);
                 if i >= n || stop.load(Ordering::SeqCst) {
                     break;
                 }
-                let prev = if i > 0 { stills.get(&spans[i - 1].shot).map(PathBuf::as_path) } else { None };
-                let result = encode_one(ffmpeg, fps, quality, &stills[&spans[i].shot], prev, &spans[i], i == 0, i == n - 1, &files[i]);
+                let (at, with_move) = groups[i];
+                let prev = if at > 0 { stills.get(&spans[at - 1].shot).map(PathBuf::as_path) } else { None };
+                let then = with_move.map(|m| (stills[&spans[m].shot].as_path(), &spans[m]));
+                let result = encode_one(ffmpeg, fps, quality, &stills[&spans[at].shot], prev, &spans[at], then, i == 0, i == n - 1, &files[i]);
                 if tx.send(result).is_err() {
                     break;
                 }
@@ -260,6 +294,13 @@ pub fn captions(plan: &Plan, timeline: &Timeline) -> String {
         }
     };
     for (i, scene) in plan.scenes.iter().enumerate() {
+        if scene.kind == SceneKind::Intro {
+            // The opening title says where to start: "Hold the cross."
+            let t = &timeline.scenes[i];
+            if let (Some((a, b)), Some(text)) = (t.move_said, scene.next_move.as_ref().and_then(|m| m.say.as_deref())) {
+                add(timeline.start(i) + a, timeline.start(i) + b, text);
+            }
+        }
         if scene.kind != SceneKind::Prayer {
             continue;
         }
@@ -397,8 +438,28 @@ mod tests {
         let sp = spans(&p, &t);
         assert!(sp.iter().all(|s| !s.shot.moving));
         assert_eq!(sp.len(), p.scenes.len());
-        // The spoken move is in the captions.
-        assert!(captions(&p, &t).contains("Next small bead."));
+        // The spoken move is in the captions, the opening one too.
+        let c = captions(&p, &t);
+        assert!(c.contains("Next small bead."));
+        assert!(c.contains("Hold the cross."));
+    }
+
+    #[test]
+    fn a_move_still_is_made_with_the_still_before_it() {
+        let (p, t) = made(json!({ "words": { "guide": true }, "prayers": { "opening": false, "closing": false, "lastDecade": 1, "fatima": false } }));
+        let sp = spans(&p, &t);
+        let pc = pieces(&sp);
+        // Every span is in exactly one piece, in order.
+        let covered: Vec<usize> = pc.iter().flat_map(|(a, b)| std::iter::once(*a).chain(*b)).collect();
+        assert_eq!(covered, (0..sp.len()).collect::<Vec<_>>());
+        // Each move still is joined to the still before it, so it costs no new keyframe.
+        for (a, b) in &pc {
+            assert!(!sp[*a].shot.moving);
+            if let Some(b) = b {
+                assert!(sp[*b].shot.moving && sp[*b].shot.scene == sp[*a].shot.scene);
+            }
+        }
+        assert_eq!(pc.len(), p.scenes.len());
     }
 
     #[test]
