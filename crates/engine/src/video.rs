@@ -104,8 +104,12 @@ fn encode_one(ffmpeg: &Path, fps: u32, quality: u8, cur: &Path, prev: Option<&Pa
     }
     graph.push_str("[v]");
     let part = out.with_extension("part.mp4");
+    // The picture hardly changes, so a full picture (a keyframe) once a minute is
+    // plenty. FFmpeg's usual one every 8 seconds made the file twice the size.
+    // Every piece still starts on one, so a player can jump to any bead.
+    let keyframe_every = (fps * 60).to_string();
     cmd.args(["-filter_complex", &graph, "-map", "[v]", "-frames:v", &n.to_string(), "-r", &rate])
-        .args(["-c:v", "libx264", "-crf", &quality.to_string(), "-preset", "veryfast", "-pix_fmt", "yuv420p"])
+        .args(["-c:v", "libx264", "-crf", &quality.to_string(), "-preset", "veryfast", "-g", &keyframe_every, "-pix_fmt", "yuv420p"])
         .args(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"])
         .args(["-video_track_timescale", &(fps * 512).to_string(), "-an"])
         .arg(&part);
@@ -251,11 +255,23 @@ pub fn captions(plan: &Plan, timeline: &Timeline) -> String {
     out
 }
 
+/// How finely the sound is kept. A voice alone is one channel, and 64k keeps
+/// speech and the bell clear. Music makes it two channels, which need more.
+/// It was 160k for both, a third of a whole rosary's file.
+fn sound_rate(music: bool) -> &'static str {
+    if music {
+        "128k"
+    } else {
+        "64k"
+    }
+}
+
 /// Lay the sound on the picture and write the finished video. `tags` is the
 /// file `tags` above describes: the title, and the chapters if there are any.
 /// `captions`, a .srt file, goes inside the video too, as captions a player
 /// can turn on. They start off, since the words are on screen already.
-pub fn mux(ffmpeg: &Path, picture: &Path, sound: &Path, tags: &Path, captions: Option<&Path>, out: &Path) -> Result<()> {
+/// `music` says whether the sound has music in it (see `sound_rate`).
+pub fn mux(ffmpeg: &Path, picture: &Path, sound: &Path, tags: &Path, captions: Option<&Path>, music: bool, out: &Path) -> Result<()> {
     let mut cmd = tools::command(ffmpeg);
     cmd.args(["-y", "-hide_banner", "-loglevel", "error", "-i"]).arg(picture).arg("-i").arg(sound);
     cmd.args(["-f", "ffmetadata", "-i"]).arg(tags);
@@ -266,17 +282,17 @@ pub fn mux(ffmpeg: &Path, picture: &Path, sound: &Path, tags: &Path, captions: O
     if captions.is_some() {
         cmd.args(["-map", "3:s", "-c:s", "mov_text", "-metadata:s:s:0", "language=eng", "-metadata:s:s:0", "title=Captions", "-disposition:s:0", "0"]);
     }
-    cmd.args(["-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"]).arg(out);
+    cmd.args(["-c:v", "copy", "-c:a", "aac", "-b:a", sound_rate(music), "-movflags", "+faststart"]).arg(out);
     tools::run(&mut cmd, "FFmpeg (writing the video)")?;
     Ok(())
 }
 
 /// The sound on its own, with the same title and chapters.
-pub fn sound_only(ffmpeg: &Path, sound: &Path, tags: &Path, out: &Path) -> Result<()> {
+pub fn sound_only(ffmpeg: &Path, sound: &Path, tags: &Path, music: bool, out: &Path) -> Result<()> {
     let mut cmd = tools::command(ffmpeg);
     cmd.args(["-y", "-hide_banner", "-loglevel", "error", "-i"]).arg(sound);
     cmd.args(["-f", "ffmetadata", "-i"]).arg(tags).args(["-map_metadata", "1"]);
-    cmd.args(["-map", "0:a", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"]).arg(out);
+    cmd.args(["-map", "0:a", "-c:a", "aac", "-b:a", sound_rate(music), "-movflags", "+faststart"]).arg(out);
     tools::run(&mut cmd, "FFmpeg (writing the sound file)")?;
     Ok(())
 }

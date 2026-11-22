@@ -400,7 +400,7 @@ pub fn make(req: &Request, on_progress: &mut dyn FnMut(Progress), cancel: &Atomi
         for (kind, file) in &files {
             match *kind {
                 "sound" => {
-                    video::sound_only(&ffmpeg, &sound, &tags, file)?;
+                    video::sound_only(&ffmpeg, &sound, &tags, music.is_some(), file)?;
                     made_files.push(MadeFile { kind: kind.to_string(), path: file.to_string_lossy().into_owned() });
                 }
                 "captions" => {
@@ -438,7 +438,7 @@ pub fn make(req: &Request, on_progress: &mut dyn FnMut(Progress), cancel: &Atomi
                         std::fs::write(&srt, &text)?;
                         Some(srt)
                     };
-                    video::mux(&ffmpeg, &picture, &sound, &tags, captions.as_deref(), file)?;
+                    video::mux(&ffmpeg, &picture, &sound, &tags, captions.as_deref(), music.is_some(), file)?;
                     made_files.push(MadeFile { kind: kind.to_string(), path: file.to_string_lossy().into_owned() });
                 }
                 _ => {}
