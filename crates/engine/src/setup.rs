@@ -162,6 +162,10 @@ pub enum Devotion {
     /// Virgin, rejoice" ten times in each of fifteen decades, each decade with
     /// its remembrance and petition. Fifty a day, once round the rosary.
     TheotokosRule,
+    /// Your own prayers on the rosary's beads: one for the small beads, one for
+    /// the big beads, one for the chain (`prayers.chaplet`). The Jesus Prayer on
+    /// the small beads unless you change it. It is not the Rosary.
+    Chaplet,
 }
 
 impl Devotion {
@@ -172,6 +176,7 @@ impl Devotion {
             Devotion::JesusPrayer => "The Jesus Prayer",
             Devotion::Own => "My Prayers",
             Devotion::TheotokosRule => "The Rule of the Theotokos",
+            Devotion::Chaplet => "Prayers on the Rosary",
         }
     }
 }
@@ -202,6 +207,54 @@ pub struct OwnPrayer {
 impl Default for OwnPrayer {
     fn default() -> Self {
         OwnPrayer { part: None, prayer: None, title: String::new(), lines: Vec::new(), say: None, times: 1, line_by_line: false, silence: 0.0 }
+    }
+}
+
+/// What is said on one kind of bead, for your own prayers on the rosary
+/// (`prayers.devotion` = chaplet): a prayer the tool knows, or your own words.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct BeadPrayer {
+    /// A prayer the tool knows, by its key: jesus, ourfather, glorybe and so on.
+    /// "none" says nothing on that kind of bead.
+    pub prayer: Option<String>,
+    /// The title over your own words. Over a prayer the tool knows, it replaces the usual title.
+    pub title: String,
+    /// Your own words, one line each. When there are any, they are what is said, whatever `prayer` names.
+    pub lines: Vec<String>,
+}
+
+impl BeadPrayer {
+    fn known(key: &str) -> Self {
+        BeadPrayer { prayer: Some(key.into()), ..Default::default() }
+    }
+
+    /// The prayer the tool knows that this names, if it names one.
+    pub fn key(&self) -> Option<&str> {
+        self.prayer.as_deref().map(str::trim).filter(|k| !k.is_empty() && *k != "none")
+    }
+
+    /// Whether there is anything to say. A bead prayer with no words is left out.
+    pub fn has_words(&self) -> bool {
+        self.key().is_some() || self.lines.iter().any(|l| !l.trim().is_empty())
+    }
+}
+
+/// Your own prayers on the rosary's beads.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct Chaplet {
+    /// On each small bead: the three on the strand, and the ten of each decade.
+    pub small: BeadPrayer,
+    /// On each big bead.
+    pub big: BeadPrayer,
+    /// On the chain after each run of small beads, where there is no bead.
+    pub chain: BeadPrayer,
+}
+
+impl Default for Chaplet {
+    fn default() -> Self {
+        Chaplet { small: BeadPrayer::known("jesus"), big: BeadPrayer::known("ourfather"), chain: BeadPrayer::known("glorybe") }
     }
 }
 
@@ -236,6 +289,8 @@ pub struct CustomMysteries {
     pub name: String,
     /// Five names, one for each decade.
     pub items: Vec<String>,
+    /// Where each decade's reading is from, like "John 14:26". Shown over the reading.
+    pub references: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -280,6 +335,8 @@ pub struct Prayers {
     /// For the Rule of the Theotokos: which fifty. 1 is decades 1 to 5, 2 is
     /// 6 to 10, 3 is 11 to 15. 0 is all 150 at once, three times round.
     pub rule_day: u8,
+    /// Your own prayers on the rosary's beads, when the devotion is "chaplet".
+    pub chaplet: Chaplet,
 }
 
 impl Prayers {
@@ -313,6 +370,7 @@ impl Default for Prayers {
             reading_title: "A Reading".into(),
             own: Vec::new(),
             rule_day: 1,
+            chaplet: Chaplet::default(),
         }
     }
 }
@@ -1012,6 +1070,19 @@ impl Setup {
         }
         if p.rule_day > 3 {
             return Err(Error::setup(format!("prayers.ruleDay is 1, 2 or 3 for one fifty of the Rule of the Theotokos, or 0 for all 150. It is {}.", p.rule_day)));
+        }
+        for (name, item) in [("small", &p.chaplet.small), ("big", &p.chaplet.big), ("chain", &p.chaplet.chain)] {
+            if let Some(key) = item.key() {
+                if crate::prayers::prayer(key).is_none() {
+                    return Err(Error::setup(format!(
+                        "prayers.chaplet.{name} names \"{key}\", which is not a prayer this tool knows. Say none for no prayer there. The prayers are: {}.",
+                        crate::prayers::PRAYERS.iter().map(|p| p.key).collect::<Vec<_>>().join(", ")
+                    )));
+                }
+            }
+        }
+        if p.devotion == Devotion::Chaplet && !p.chaplet.small.has_words() {
+            return Err(Error::setup("Your own prayers on the rosary need a prayer for the small beads, in prayers.chaplet.small. Name a prayer the tool knows, like jesus, or give it a title and lines."));
         }
         if p.devotion == Devotion::Own && p.own.is_empty() {
             return Err(Error::setup("Your own prayers need at least one prayer in prayers.own. Each one has a title and lines, or names a prayer the tool knows, like sign or jesus."));

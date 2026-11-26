@@ -24,6 +24,7 @@ const PRESETS: &[(&str, &str)] = &[
     ("glorious", include_str!("../../../presets/glorious.json")),
     ("jesus-prayer", include_str!("../../../presets/jesus-prayer.json")),
     ("theotokos-rule", include_str!("../../../presets/theotokos-rule.json")),
+    ("jesus-rosary", include_str!("../../../presets/jesus-rosary.json")),
     ("st-benedict", include_str!("../../../presets/st-benedict.json")),
     ("follow-along", include_str!("../../../presets/follow-along.json")),
     ("beginner", include_str!("../../../presets/beginner.json")),
@@ -232,7 +233,7 @@ mod tests {
     #[test]
     fn every_preset_is_a_working_setup() {
         let paths = temp();
-        assert_eq!(presets().len(), 20);
+        assert_eq!(presets().len(), 21);
         for p in presets() {
             let loaded = load(&paths, &p.id).unwrap_or_else(|e| panic!("{}: {e}", p.id));
             let ctx = crate::plan::Context { today: chrono::NaiveDate::from_ymd_opt(2026, 11, 19).unwrap(), search: vec![] };

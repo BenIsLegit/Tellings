@@ -14,6 +14,7 @@
   let prayers = $derived(editor.setup?.prayers ?? {});
   let devotion = $derived<string>(prayers.devotion ?? "rosary");
   let rosary = $derived(devotion === "rosary");
+  let chaplet = $derived(devotion === "chaplet");
   let custom = $derived(prayers.mysteries === "custom");
   let customItems = $derived<string[]>([0, 1, 2, 3, 4].map((i) => prayers.custom?.items?.[i] ?? ""));
 
@@ -91,6 +92,44 @@
   }
   let kinds = $derived<[string, string][]>([["own", "My own words"], ...(options.value?.prayers ?? []).map((p) => [p.key, p.title] as [string, string]), ["silence", "Silence"]]);
 
+  // Your own prayers on the rosary's beads: one prayer for each kind of bead.
+  // Each is a prayer the tool knows, your own words, or (not the small beads) nothing.
+  type BeadPrayer = { prayer?: string | null; title?: string; lines?: string[] };
+  const BEADS = [
+    ["small", "On each small bead", "jesus"],
+    ["big", "On each big bead", "ourfather"],
+    ["chain", "On the chain, after each ten", "glorybe"],
+  ] as const;
+  function beadPrayer(where: string): BeadPrayer {
+    return prayers.chaplet?.[where] ?? {};
+  }
+  function beadKind(where: string, usual: string): string {
+    const b = beadPrayer(where);
+    if (b.prayer === "none") return b.title || b.lines?.length ? "own" : "none";
+    return b.prayer ?? usual;
+  }
+  function setBeadKind(where: string, usual: string, kind: string) {
+    if (kind === usual) editor.resetFor(`prayers.chaplet.${where}`, null);
+    else if (kind === "none") editor.setFor(`prayers.chaplet.${where}`, null, { prayer: "none" });
+    else if (kind === "own") editor.setFor(`prayers.chaplet.${where}`, null, { prayer: "none", title: beadPrayer(where).title || "My prayer", lines: beadPrayer(where).lines ?? [] });
+    else editor.setFor(`prayers.chaplet.${where}`, null, { prayer: kind });
+  }
+  function changeBead(where: string, patch: BeadPrayer) {
+    editor.setFor(`prayers.chaplet.${where}`, null, { prayer: "none", title: beadPrayer(where).title ?? "", lines: beadPrayer(where).lines ?? [], ...patch });
+  }
+  function beadKinds(where: string): [string, string][] {
+    const known = (options.value?.prayers ?? []).map((p) => [p.key, p.title] as [string, string]);
+    return [...known, ["own", "My own words"], ...(where === "small" ? [] : [["none", "Nothing"] as [string, string]])];
+  }
+  let decadeNames = $derived<string[]>([0, 1, 2, 3, 4].map((i) => prayers.custom?.items?.[i] ?? ""));
+  let decadeFrom = $derived<string[]>([0, 1, 2, 3, 4].map((i) => prayers.custom?.references?.[i] ?? ""));
+  function setDecade(what: "items" | "references", i: number, text: string) {
+    const list = [...(what === "items" ? decadeNames : decadeFrom)];
+    list[i] = text;
+    if (list.every((t) => !t.trim())) editor.resetFor(`prayers.custom.${what}`, null);
+    else editor.setFor(`prayers.custom.${what}`, null, list);
+  }
+
   // A list of your own prayers needs one to start with, or there is nothing to make.
   function chooseDevotion(v: string) {
     if (v === "own" && own.length === 0) editor.setFor("prayers.own", null, [{ part: "Opening", prayer: "sign" }]);
@@ -108,6 +147,7 @@
           ["rosary", "The rosary"],
           ["jesus-prayer", "The Jesus Prayer, on a prayer rope of 33 knots"],
           ["theotokos-rule", "The Rule of the Theotokos, on the rosary"],
+          ["chaplet", "My own prayers, on the rosary's beads"],
           ["own", "My own prayers, in order"],
         ]}
         testid="prayers-devotion-select"
@@ -184,6 +224,42 @@
       <Setting path="prayers.opening" label="Start with the Our Father and “The door of compassion”" kind="toggle" />
       <Setting path="prayers.closing" label="End with “The door of compassion”" kind="toggle" />
     </Group>
+  {:else if chaplet}
+    <Group
+      title="What is said on each bead"
+      testid="prayers-chaplet-group"
+      note="Your own prayers on the rosary's 59 beads, prayed to God alone if you wish. It starts with the Sign of the Cross and the Creed on the crucifix. It is not the Rosary itself."
+    >
+      {#each BEADS as [where, label, usual] (where)}
+        {@const kind = beadKind(where, usual)}
+        <div class="space-y-2 border-b border-edge py-3" data-testid="prayers-chaplet-{where}">
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-sm text-ink">{label}</span>
+            <Select value={kind} options={beadKinds(where)} testid="prayers-chaplet-{where}-select" onchange={(v) => setBeadKind(where, usual, v)} />
+          </div>
+          {#if kind === "own"}
+            <TextInput value={beadPrayer(where).title ?? ""} placeholder="Title" testid="prayers-chaplet-{where}-title-input" onchange={(v) => changeBead(where, { title: v })} />
+            <LinesInput lines={beadPrayer(where).lines ?? []} rows={4} placeholder="The words, one line each" testid="prayers-chaplet-{where}-lines-input" onchange={(lines) => changeBead(where, { lines })} />
+          {/if}
+        </div>
+      {/each}
+    </Group>
+
+    <Group title="What each decade is for" testid="prayers-decades-group" note="Optional. A name is shown in the loop and said aloud before the decade. “From” is where its reading is taken from, like John 14:26.">
+      {#each decadeNames as name, i (i)}
+        <div class="flex gap-2 py-1.5">
+          <TextInput value={name} placeholder="Decade {i + 1}" testid="prayers-decade-name-input" onchange={(v) => setDecade("items", i, v)} />
+          <TextInput value={decadeFrom[i]} placeholder="From" testid="prayers-decade-from-input" onchange={(v) => setDecade("references", i, v)} />
+        </div>
+      {/each}
+    </Group>
+
+    <Group title="How much" testid="prayers-range-group">
+      <Setting path="prayers.opening" label="Start at the crucifix" kind="toggle" help="Off goes straight to the first decade." />
+      <Setting path="prayers.firstDecade" label="First decade" kind="number" min={1} max={5} slider={false} />
+      <Setting path="prayers.lastDecade" label="Last decade" kind="number" min={1} max={5} slider={false} />
+      <Setting path="prayers.closing" label="End at the crucifix" kind="toggle" help="Your extra prayers on the medal, then the final Sign of the Cross." />
+    </Group>
   {:else}
     <Group title="Your prayers, in order" testid="prayers-own-group" note="Each one is your own words, a prayer the tool knows, or a time of silence. Give a part a name to start a new part: each part can have its own picture, voice and pace.">
       {#each own as item, i (i)}
@@ -234,13 +310,18 @@
     </div>
   </Group>
 
-  {#if rosary}
-    <Group title="A reading before each mystery" folded testid="prayers-readings-group" note="You supply the text, word for word. A mystery with no text gets no reading.">
+  {#if rosary || chaplet}
+    <Group title={chaplet ? "A reading before each decade" : "A reading before each mystery"} folded testid="prayers-readings-group" note="You supply the text, word for word. {chaplet ? 'A decade' : 'A mystery'} with no text gets no reading.">
       <Setting path="prayers.readingTitle" label="Heading over each reading" kind="text" placeholder="A Reading" help="Say “The Gospel Scene” when you describe the scene instead of quoting it." />
       {#each [1, 2, 3, 4, 5] as n (n)}
         <div class="py-2">
-          <p class="mb-1.5 text-sm font-medium text-ink">Mystery {n}{setItems[n - 1] ? `: ${setItems[n - 1].name}` : ""}</p>
-          {#if setItems[n - 1]?.reference}<p class="mb-1.5 text-xs text-ink-muted">{setItems[n - 1].reference}</p>{/if}
+          {#if chaplet}
+            <p class="mb-1.5 text-sm font-medium text-ink">Decade {n}{decadeNames[n - 1] ? `: ${decadeNames[n - 1]}` : ""}</p>
+            {#if decadeFrom[n - 1]}<p class="mb-1.5 text-xs text-ink-muted">{decadeFrom[n - 1]}</p>{/if}
+          {:else}
+            <p class="mb-1.5 text-sm font-medium text-ink">Mystery {n}{setItems[n - 1] ? `: ${setItems[n - 1].name}` : ""}</p>
+            {#if setItems[n - 1]?.reference}<p class="mb-1.5 text-xs text-ink-muted">{setItems[n - 1].reference}</p>{/if}
+          {/if}
           <LinesInput
             lines={(prayers.readings?.[String(n)] ?? "").split("\n")}
             rows={3}

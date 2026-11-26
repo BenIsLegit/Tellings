@@ -282,6 +282,17 @@ struct SetInfo {
 
 fn set_info(setup: &Setup, ctx: &Context) -> SetInfo {
     let key = match setup.prayers.mysteries {
+        _ if setup.prayers.devotion == Devotion::Chaplet => {
+            // Your own prayers on the rosary. Each decade may have a name, and a place its reading is from.
+            let c = &setup.prayers.custom;
+            let items = (0..5)
+                .map(|i| MysteryInfo {
+                    name: c.items.get(i).map(|n| n.trim().to_string()).unwrap_or_default(),
+                    reference: c.references.get(i).map(|r| r.trim().to_string()).filter(|r| !r.is_empty()),
+                })
+                .collect();
+            return SetInfo { key: "chaplet".into(), name: setup.prayers.title_or_usual(), days: String::new(), items };
+        }
         _ if setup.prayers.devotion != Devotion::Rosary => {
             // Only the rosary has mysteries. The others are named by their title.
             let key = if setup.prayers.devotion == Devotion::JesusPrayer { "jesus-prayer" } else { "own" };
@@ -298,7 +309,12 @@ fn set_info(setup: &Setup, ctx: &Context) -> SetInfo {
                 key: "custom".into(),
                 name: if c.name.trim().is_empty() { "My".into() } else { c.name.trim().to_string() },
                 days: String::new(),
-                items: c.items.iter().map(|n| MysteryInfo { name: n.clone(), reference: None }).collect(),
+                items: c
+                    .items
+                    .iter()
+                    .enumerate()
+                    .map(|(i, n)| MysteryInfo { name: n.clone(), reference: c.references.get(i).map(|r| r.trim().to_string()).filter(|r| !r.is_empty()) })
+                    .collect(),
             };
         }
     };
@@ -526,6 +542,136 @@ fn rosary_steps(setup: &Setup, set: &SetInfo, set_label: &str) -> Vec<Step> {
             silence: 0.0,
         };
         out.insert(at, step);
+    }
+    out
+}
+
+/// What a person chose for one kind of bead: the prayer's name for rules, its
+/// title, its lines, and where a second voice comes in. None when there are no words.
+fn bead_prayer(p: &Prayers, item: &BeadPrayer) -> Option<(String, String, Vec<String>, Option<usize>)> {
+    let own_lines: Vec<String> = item.lines.iter().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+    let own_title = item.title.trim();
+    // A person's own words win, whatever prayer is named. They have no known place for a second voice to come in.
+    if !own_lines.is_empty() {
+        return Some(("own".into(), if own_title.is_empty() { "A Prayer".into() } else { own_title.to_string() }, own_lines, None));
+    }
+    let key = item.key()?;
+    let (title, lines, response_from) = said(p, key);
+    Some((key.to_string(), if own_title.is_empty() { title } else { own_title.to_string() }, lines, response_from))
+}
+
+/// Your own prayers on the rosary's beads. The beads are walked as the rosary
+/// walks them: the cross, the strand, then round the loop a decade at a time,
+/// and back to the cross. What is said on each kind of bead is the person's
+/// choice (`prayers.chaplet`). It is not the Rosary, and nothing on screen
+/// calls it that.
+fn chaplet_steps(setup: &Setup, set: &SetInfo, label: &str) -> Vec<Step> {
+    let p = &setup.prayers;
+    let part = |section: &str, mystery: Option<u8>| -> (Center, String) {
+        match mystery {
+            Some(d) => {
+                let roman = ROMAN[(d - 1) as usize];
+                let name = &set.items[(d - 1) as usize].name;
+                let shown = if name.is_empty() { format!("Decade {d}") } else { name.clone() };
+                (Center { label: label.into(), number: Some(roman.into()), name: shown.clone() }, format!("{roman}. {shown}"))
+            }
+            None => {
+                let name = if section == "opening" { "Opening prayers" } else { "Closing prayers" };
+                (Center { label: label.into(), number: None, name: name.into() }, name.into())
+            }
+        }
+    };
+    let step = |section: &str, mystery: Option<u8>, what: (String, String, Vec<String>, Option<usize>), bead: &str, place: &str| -> Step {
+        let (center, chapter) = part(section, mystery);
+        let (prayer, title, lines, response_from) = what;
+        Step {
+            section: section.into(),
+            mystery,
+            prayer,
+            bead: bead.into(),
+            place: place.into(),
+            title,
+            lines,
+            pip: None,
+            label: None,
+            hint: None,
+            announce: false,
+            say: None,
+            response_from,
+            center,
+            chapter,
+            silence: 0.0,
+        }
+    };
+    let known_step = |key: &str, section: &str, bead: &str, place: &str| -> Step {
+        let (title, lines, response_from) = said(p, key);
+        step(section, None, (key.to_string(), title, lines, response_from), bead, place)
+    };
+    let extra = |e: &ExtraPrayer, section: &str, bead: &str, place: &str| -> Step { step(section, None, ("extra".into(), e.title.clone(), e.lines.clone(), None), bead, place) };
+    let (small, big, chain) = (bead_prayer(p, &p.chaplet.small), bead_prayer(p, &p.chaplet.big), bead_prayer(p, &p.chaplet.chain));
+    let reading_title = match p.reading_title.trim() {
+        "" => "A Reading".to_string(),
+        own => own.to_string(),
+    };
+
+    let mut out: Vec<Step> = Vec::new();
+    if p.opening {
+        out.push(known_step("sign", "opening", "cross", "Hold the crucifix"));
+        for e in &p.extra_start {
+            out.push(extra(e, "opening", "cross", "Still holding the crucifix"));
+        }
+        out.push(known_step("creed", "opening", "cross", "Still holding the crucifix"));
+        if let Some(b) = &big {
+            out.push(step("opening", None, b.clone(), "p1", "First big bead"));
+        }
+        if let Some(s) = &small {
+            for i in 0..3u32 {
+                let mut st = step("opening", None, s.clone(), &format!("p{}", i + 2), &format!("Small bead {} of 3", i + 1));
+                st.pip = Some([i + 1, 3]);
+                out.push(st);
+            }
+        }
+        if let Some(c) = &chain {
+            out.push(step("opening", None, c.clone(), "g0", "No bead for this one. Hold the chain before the next big bead."));
+        }
+    }
+    for d in p.first_decade..=p.last_decade {
+        let section = format!("decade-{d}");
+        let big_bead = if d == 1 { "p5".to_string() } else { format!("L{d}") };
+        let place = if d == 1 { "Second big bead, just below the medal" } else { "Big bead" };
+        let info = &set.items[(d - 1) as usize];
+        let first = out.len();
+        if let Some(reading) = p.readings.get(&d.to_string()).filter(|t| !t.trim().is_empty()) {
+            let lines: Vec<String> = reading.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect();
+            let mut st = step(&section, Some(d), ("reading".into(), reading_title.clone(), lines, None), &big_bead, &info.reference.clone().unwrap_or_else(|| "A reading".into()));
+            if big.is_some() {
+                st.hint = Some("Listen, then pray on this same bead.".into());
+            }
+            out.push(st);
+        }
+        if let Some(b) = &big {
+            out.push(step(&section, Some(d), b.clone(), &big_bead, place));
+        }
+        if let Some(s) = &small {
+            for b in 1..=10u32 {
+                let mut st = step(&section, Some(d), s.clone(), &format!("d{d}b{b}"), &format!("Small bead {b} of 10"));
+                st.pip = Some([b, 10]);
+                out.push(st);
+            }
+        }
+        if let Some(c) = &chain {
+            out.push(step(&section, Some(d), c.clone(), &format!("g{d}"), "No bead for this one. Hold the chain after the tenth small bead."));
+        }
+        // The decade is named aloud once, before its first words.
+        if let Some(st) = out.get_mut(first) {
+            st.announce = true;
+        }
+    }
+    if p.closing {
+        for (i, e) in p.extra_end.iter().enumerate() {
+            out.push(extra(e, "closing", "medal", if i == 0 { "You are back at the medal" } else { "Still on the medal" }));
+        }
+        out.push(known_step("sign", "closing", "cross", "Finish on the crucifix"));
     }
     out
 }
@@ -785,7 +931,7 @@ fn spoken_seconds(lines: &[String], speed: f32) -> f32 {
 fn part_words(setup: &Setup) -> Option<String> {
     let p = &setup.prayers;
     match p.devotion {
-        Devotion::Rosary => {
+        Devotion::Rosary | Devotion::Chaplet => {
             if p.opening && p.closing && p.first_decade == 1 && p.last_decade == 5 {
                 return None;
             }
@@ -928,6 +1074,7 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
         Devotion::JesusPrayer => rope_steps(setup, &set_label),
         Devotion::Own => own_steps(setup, &set_label),
         Devotion::TheotokosRule => rule_steps(setup, &set_label),
+        Devotion::Chaplet => chaplet_steps(setup, &set, &set_label),
     };
     let title = setup.prayers.title_or_usual();
     let cascade = Cascade::new(setup)?;
@@ -963,14 +1110,14 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
     let style = cascade.style("intro", None, None, None)?;
     let p = &setup.prayers;
     let whole = match devotion {
-        Devotion::Rosary => p.opening && p.closing && p.first_decade == 1 && p.last_decade == 5,
+        Devotion::Rosary | Devotion::Chaplet => p.opening && p.closing && p.first_decade == 1 && p.last_decade == 5,
         Devotion::TheotokosRule => p.opening && p.closing,
         Devotion::JesusPrayer | Devotion::Own => true,
     };
     let default_marker = Colors { mode: style.colors.mode, ..Colors::default() }.palette().marker;
     let marker_word = if style.colors.palette().marker.eq_ignore_ascii_case(&default_marker) { "gold" } else { "bright" };
     let mut intro_lines = match devotion {
-        Devotion::Rosary | Devotion::TheotokosRule => vec![format!("Follow the {marker_word} bead.")],
+        Devotion::Rosary | Devotion::TheotokosRule | Devotion::Chaplet => vec![format!("Follow the {marker_word} bead.")],
         Devotion::JesusPrayer => vec![format!("Follow the {marker_word} knot.")],
         Devotion::Own => vec![],
     };
@@ -1011,6 +1158,8 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
             (format!("Decades {} to {}, {} prayers", d.start(), d.end(), (d.end() - d.start() + 1) as u32 * 10), round)
         }
         Devotion::Own => (String::new(), String::new()),
+        // Inside the loop: the setup's own name, when it says more than the title does.
+        Devotion::Chaplet => ("On the rosary's beads".to_string(), own_name(setup).filter(|own| !own.eq_ignore_ascii_case(&title)).unwrap_or_default().to_string()),
     };
     scenes.push(Scene {
         id: "intro".into(),
@@ -1068,10 +1217,17 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
             TextMode::Never => false,
         };
         let announce = match (info, st.mystery, style.words.mystery_name) {
+            // Your own prayers on the rosary have decades, not mysteries, and a decade may have no name.
+            (Some(info), Some(_), true) if devotion == Devotion::Chaplet && info.name.is_empty() => None,
+            (Some(info), Some(d), true) if devotion == Devotion::Chaplet => Some(Announce { lead: format!("The {} decade", ORDINAL[(d - 1) as usize]), say: info.name.clone() }),
             (Some(info), Some(d), true) => Some(Announce { lead: format!("The {} {} Mystery", ORDINAL[(d - 1) as usize], set.name), say: info.name.clone() }),
             _ => None,
         };
         let say_first = match (info, st.mystery) {
+            (Some(info), Some(_)) if devotion == Devotion::Chaplet && st.announce && info.name.is_empty() => st.say.clone().filter(|_| style.voice.on),
+            (Some(info), Some(d)) if devotion == Devotion::Chaplet && st.announce && style.voice.on && style.voice.announce => {
+                Some(format!("The {} decade. {}.", ORDINAL[(d - 1) as usize], info.name.trim_end_matches('.')))
+            }
             (Some(info), Some(d)) if st.announce && style.voice.on && style.voice.announce => {
                 Some(format!("The {} {} Mystery. {}.", ORDINAL[(d - 1) as usize], set.name, info.name.trim_end_matches('.')))
             }
@@ -1184,6 +1340,8 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
         Devotion::Own => "That is the end of the prayers.",
         Devotion::TheotokosRule if p.rule_day == 0 => "That is the whole Rule of the Theotokos, all 150.",
         Devotion::TheotokosRule => "That is today's fifty of the Rule of the Theotokos.",
+        Devotion::Chaplet if whole => "That is once round the beads.",
+        Devotion::Chaplet => "That is the end of this part.",
     };
     scenes.push(Scene {
         id: "outro".into(),
@@ -1231,6 +1389,7 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
             Devotion::TheotokosRule => "The loop of beads will hold the decade's name there instead.",
             Devotion::JesusPrayer => "The loop of knots will hold the count there instead.",
             Devotion::Own => "The name of the part is shown there instead.",
+            Devotion::Chaplet => "The loop of beads will hold the decade's name there instead.",
         };
         warnings.push(format!("{} not found: {}. {instead}", if names.len() == 1 { "Picture" } else { "Pictures" }, names.join(", ")));
     }
@@ -1677,6 +1836,52 @@ mod tests {
         let s = intro(json!({ "prayers": { "devotion": "jesus-prayer" } }));
         assert_eq!(s.title, "The Jesus Prayer");
         assert_eq!(when(&s), None);
+    }
+
+    /// Your own prayers on the rosary's beads: by default the Jesus Prayer where the rosary has the Hail Mary.
+    #[test]
+    fn your_own_prayers_walk_the_rosarys_beads() {
+        let p = plan(json!({ "prayers": {
+            "devotion": "chaplet",
+            "custom": { "items": ["For a Clear Mind"], "references": ["John 14:26"] },
+            "readings": { "1": "A line of the reading." }
+        } }));
+        let prayers: Vec<&Scene> = p.scenes.iter().filter(|s| s.kind == SceneKind::Prayer).collect();
+        let said = |name: &str| prayers.iter().filter(|s| s.prayer.as_deref() == Some(name)).count();
+        // Three on the strand and fifty round the loop; an Our Father on each of the six big beads; a Glory Be on each stretch of chain.
+        assert_eq!((said("jesus"), said("ourfather"), said("glorybe")), (53, 6, 6));
+        assert_eq!((said("sign"), said("creed"), said("reading")), (2, 1, 1));
+        // Nothing of the Rosary's own is said, and nothing on screen calls a decade a mystery.
+        assert_eq!((said("hailmary"), said("hhq"), said("fatima")), (0, 0, 0));
+        assert!(p.scenes.iter().all(|s| s.announce.as_ref().map_or(true, |a| !a.lead.contains("Mystery"))));
+        assert!(p.title.contains("Prayers on the Rosary") && !p.title.contains("Mysteries"), "{}", p.title);
+        // The same beads, in the rosary's order.
+        let beads: Vec<&str> = prayers.iter().filter_map(|s| s.bead.as_deref()).collect();
+        assert_eq!(&beads[..9], ["cross", "cross", "p1", "p2", "p3", "p4", "g0", "p5", "p5"]);
+        assert_eq!(beads.last(), Some(&"cross"));
+        // A decade with a name is named, with its reading first and where the reading is from.
+        let reading = prayers.iter().find(|s| s.prayer.as_deref() == Some("reading")).unwrap();
+        assert_eq!((reading.place.as_str(), reading.bead.as_deref()), ("Decade 1 · John 14:26", Some("p5")));
+        assert_eq!(reading.announce.as_ref().map(|a| (a.lead.as_str(), a.say.as_str())), Some(("The first decade", "For a Clear Mind")));
+        assert_eq!(reading.say_first.as_deref(), Some("The first decade. For a Clear Mind."));
+        // A decade with no name is only numbered.
+        let second = prayers.iter().find(|s| s.bead.as_deref() == Some("d2b1")).unwrap();
+        assert_eq!((second.title.as_str(), second.announce.is_none(), second.center.name.as_str()), ("The Jesus Prayer", true, "Decade 2"));
+        assert_eq!(second.pip, Some([1, 10]));
+    }
+
+    #[test]
+    fn each_kind_of_bead_takes_your_own_words_or_none() {
+        let p = plan(json!({ "prayers": { "devotion": "chaplet", "chaplet": {
+            "small": { "title": "Come, Holy Spirit", "lines": ["Come, Holy Spirit,", "fill the hearts of your faithful."] },
+            "chain": { "prayer": "none" }
+        } } }));
+        let prayers: Vec<&Scene> = p.scenes.iter().filter(|s| s.kind == SceneKind::Prayer).collect();
+        let said = |name: &str| prayers.iter().filter(|s| s.prayer.as_deref() == Some(name)).count();
+        assert_eq!((said("own"), said("jesus"), said("glorybe"), said("ourfather")), (53, 0, 0, 6));
+        assert_eq!(prayers.iter().find(|s| s.bead.as_deref() == Some("d4b7")).unwrap().title, "Come, Holy Spirit");
+        assert!(setup_error(json!({ "prayers": { "devotion": "chaplet", "chaplet": { "small": { "prayer": "none" } } } })).contains("small beads"));
+        assert!(setup_error(json!({ "prayers": { "chaplet": { "big": { "prayer": "hello" } } } })).contains("not a prayer this tool knows"));
     }
 
     #[test]

@@ -90,6 +90,8 @@ pub fn drawing(devotion: Devotion, kind: BeadKind, direction: Direction) -> Draw
         Devotion::Own => no_beads(),
         // Prayed on the rosary's loop: ten small beads for each ten, the big bead after them.
         Devotion::TheotokosRule => five_decade(direction),
+        // Your own prayers, on the same 59 beads.
+        Devotion::Chaplet => five_decade(direction),
     }
 }
 

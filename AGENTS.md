@@ -150,6 +150,19 @@ pvc make theotokos-rule --voice "Name"     the Rule of the Theotokos, fifty a da
 
 The Rule's words are in `prayers.rs` (`theotokos`, `door`, `RULE_DECADES`), from an Orthodox parish's page, named there. Its decades are the sections `decade-1` to `decade-15`; its prayers are `theotokos`, `door`, `remember` and `petition`. A line wholly in brackets is shown and not said: at "(names)" the voice waits four seconds for you to say them.
 
+```
+pvc make jesus-rosary --voice "Name"       the person's own prayers on the rosary's 59 beads: the Jesus Prayer on each small bead
+--set prayers.devotion=chaplet             the same, from any setup
+--set 'prayers.chaplet.small={"title":"Come, Holy Spirit","lines":["Come, Holy Spirit."]}'    their own words on the small beads
+--set 'prayers.chaplet.chain={"prayer":"none"}'                                            nothing said on the chain
+```
+
+This is for someone who wants to pray on their rosary to the Father, the Son and the Holy Spirit. The beads are walked as the rosary walks them. `prayers.chaplet` says what is said on each kind of bead, `small`, `big` and `chain`: a prayer the tool knows (`{ "prayer": "jesus" }`), the person's own `title` and `lines`, or `{ "prayer": "none" }`. Unless changed: the Jesus Prayer, the Our Father, the Glory Be. It opens with the Sign of the Cross and the Creed on the crucifix and ends with the Sign of the Cross; `prayers.extraEnd` adds prayers on the medal before that.
+
+`prayers.custom.items` says what each decade is for, `prayers.readings` holds a reading before each, and `prayers.custom.references` says where each reading is from. All three are optional. In rules the decades are `decade-1` to `decade-5`, or `mystery=1` to `5`.
+
+It is the person's own devotion, not the Rosary. Nothing on screen calls it the Rosary or calls a decade a mystery, and there is no Hail Mary in it unless they choose one. Do not present it as an official prayer of any church.
+
 ### For beginners: which bead, and when to move
 
 ```

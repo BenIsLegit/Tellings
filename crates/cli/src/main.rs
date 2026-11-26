@@ -328,6 +328,7 @@ fn run(a: Args) -> Result<i32> {
                 setup::Devotion::JesusPrayer => println!("  Prayer:    {}, once on each knot of a prayer rope", p.set_name),
                 setup::Devotion::Own => println!("  Prayer:    {}, your own list", p.set_name),
                 setup::Devotion::TheotokosRule => println!("  Prayer:    {}, on the rosary's loop", p.set_name),
+                setup::Devotion::Chaplet => println!("  Prayer:    {}, your own prayers on the rosary's beads", p.set_name),
             }
             println!("  Prayers:   {}", p.prayer_count);
             println!("  Length:    about {} (a guess until the voice is recorded)", clock(p.seconds));

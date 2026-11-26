@@ -29,12 +29,16 @@ This page is made by the tool itself (`pvc options --markdown`), so it always ma
 
 | Setting | Choices | What it does |
 | --- | --- | --- |
-| `prayers.devotion` | rosary \| jesus-prayer \| theotokos-rule \| own | Which prayer. rosary is the five-decade rosary. jesus-prayer is the Jesus Prayer once on each knot of a 33-knot prayer rope, with the Sign of the Cross before and Amen after. theotokos-rule is the Rule of the Theotokos on the rosary's loop: "O Theotokos and Virgin, rejoice" ten times a decade, each decade with its remembrance and petition, fifty a day (see prayers.ruleDay). own is your own list of prayers, in prayers.own, with no beads. |
+| `prayers.devotion` | rosary \| jesus-prayer \| theotokos-rule \| chaplet \| own | Which prayer. rosary is the five-decade rosary. jesus-prayer is the Jesus Prayer once on each knot of a 33-knot prayer rope, with the Sign of the Cross before and Amen after. theotokos-rule is the Rule of the Theotokos on the rosary's loop: "O Theotokos and Virgin, rejoice" ten times a decade, each decade with its remembrance and petition, fifty a day (see prayers.ruleDay). chaplet is your own prayers on the rosary's beads: the Jesus Prayer on each small bead, the Our Father on each big bead and the Glory Be on the chain, unless you change them in prayers.chaplet. It is not the Rosary. own is your own list of prayers, in prayers.own, with no beads. |
+| `prayers.chaplet.small` | { "prayer": "jesus" } or { "title": "…", "lines": ["…"] } | For your own prayers on the rosary: what is said on each small bead. A prayer the tool knows, or your own title and lines. Your own lines win when there are any. |
+| `prayers.chaplet.big` | { "prayer": "ourfather" } or your own title and lines | For your own prayers on the rosary: what is said on each big bead. { "prayer": "none" } says nothing there. |
+| `prayers.chaplet.chain` | { "prayer": "glorybe" } or your own title and lines | For your own prayers on the rosary: what is said on the chain after each run of small beads. { "prayer": "none" } says nothing there. |
 | `prayers.ruleDay` | 0 to 3 | For the Rule of the Theotokos: which fifty. 1 is decades 1 to 5, 2 is 6 to 10, 3 is 11 to 15, each once round the rosary. 0 is all 150, three times round. |
-| `prayers.title` | words | The big title on the opening card. Leave out for the usual one: The Holy Rosary, The Jesus Prayer, The Rule of the Theotokos, or My Prayers. |
+| `prayers.title` | words | The big title on the opening card. Leave out for the usual one: The Holy Rosary, The Jesus Prayer, The Rule of the Theotokos, Prayers on the Rosary, or My Prayers. |
 | `prayers.mysteries` | today \| joyful \| sorrowful \| glorious \| luminous \| custom | Which mysteries. today picks by the day of the week. |
 | `prayers.custom.name` | words | For your own mysteries: shown as "<name> Mysteries". |
-| `prayers.custom.items` | a list of five names | For your own mysteries: one name for each decade. |
+| `prayers.custom.items` | a list of five names | For your own mysteries: one name for each decade. For your own prayers on the rosary: what each decade is for, like For a Clear Mind. Optional there. |
+| `prayers.custom.references` | a list of five places | Where each decade's reading is from, like John 14:26. Shown over the reading. |
 | `prayers.opening` | true \| false | Start at the crucifix (true), or go straight to the first decade (false). On a prayer rope: the Sign of the Cross on the cross first. |
 | `prayers.closing` | true \| false | End with the Hail, Holy Queen and the Sign of the Cross. On a prayer rope: Amen, back at the cross. |
 | `prayers.firstDecade` | 1 to 5 | The decade to start on. |
@@ -214,7 +218,7 @@ Rules: one setting for part of the video
              decade-1 … decade-15 (the Rule of the Theotokos)
              round-1 (the knots of a prayer rope)
              part-1, part-2 … (the parts of your own prayers, in order)
-    mystery  1 to 5
+    mystery  1 to 5 (also the five decades of your own prayers on the rosary)
     prayer   sign | creed | ourfather | hailmary | glorybe | fatima | hhq | closing
              jesus | amen | reading | extra | own (your own words) | silence
              theotokos | door | remember | petition (the Rule of the Theotokos)
