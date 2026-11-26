@@ -873,6 +873,15 @@ fn heard_words(scenes: &[Scene]) -> Vec<String> {
     out
 }
 
+/// The setup's own name, unless all it does is name a set of mysteries. Those
+/// are said already, and a setup started from "Luminous Mysteries" may have
+/// been turned to another set since.
+fn own_name(setup: &Setup) -> Option<&str> {
+    let own = setup.name.trim();
+    let names_a_set = own.eq_ignore_ascii_case("Today's Mysteries") || prayers::SETS.iter().any(|s| own.eq_ignore_ascii_case(&format!("{} Mysteries", s.name)));
+    (!own.is_empty() && !names_a_set).then_some(own)
+}
+
 /// What the video is, said in full, so two videos that differ in the prayer,
 /// the part, the voice, the model or the screen never look alike in a folder
 /// or a player. The day it is made comes first, year then month then day, so
@@ -897,12 +906,8 @@ fn full_title(setup: &Setup, set_name: &str, scenes: &[Scene], width: u32, heigh
     if let Some(part) = part_words(setup) {
         add(&part);
     }
-    // The setup's own name, unless all it does is name a set of mysteries. Those
-    // are said already, and a setup started from "Luminous Mysteries" may have
-    // been turned to another set since.
-    let own = setup.name.trim();
-    let names_a_set = own.eq_ignore_ascii_case("Today's Mysteries") || prayers::SETS.iter().any(|s| own.eq_ignore_ascii_case(&format!("{} Mysteries", s.name)));
-    if !names_a_set {
+    // The setup's own name, when it has one.
+    if let Some(own) = own_name(setup) {
         add(own);
     }
     let mut how = heard_words(scenes);
@@ -974,12 +979,35 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
     } else if devotion == Devotion::Own {
         intro_lines.push("Pray along with the words.".into());
     }
+    // The opening title is also the small picture a phone's gallery shows for the
+    // video. So it says what the video is, and when to pray it, in its biggest
+    // words: the mysteries as the title, and the days in the gold-edged box.
+    let mut intro_title = title.clone();
+    let mut intro_label = set_label.clone();
+    let mut intro_when: Option<Announce> = None;
     let (intro_place, intro_name) = match devotion {
-        Devotion::Rosary => (set_label.clone(), if set.days.is_empty() { String::new() } else { format!("Prayed on {}", set.days) }),
+        Devotion::Rosary => {
+            intro_title = set_label.clone();
+            intro_label = title.clone();
+            if !set.days.is_empty() {
+                intro_when = Some(Announce { lead: "Pray it on".into(), say: set.days.clone() });
+            }
+            // Inside the loop: the setup's own name, so two videos of the same
+            // mysteries can be told apart. With no name of its own, the days again.
+            let name = match own_name(setup).filter(|own| !own.eq_ignore_ascii_case(&title) && !own.eq_ignore_ascii_case(&set_label)) {
+                Some(own) => own.to_string(),
+                None if set.days.is_empty() => String::new(),
+                None => format!("Prayed on {}", set.days),
+            };
+            (title.clone(), name)
+        }
         Devotion::JesusPrayer => (format!("A prayer rope of {} knots", beads::ROPE_KNOTS), format!("{} knots", beads::ROPE_KNOTS)),
         Devotion::TheotokosRule => {
             let d = rule_decades(p);
             let round = if p.rule_day == 0 { "Three times round the rosary".to_string() } else { "Once round the rosary".to_string() };
+            if p.rule_day > 0 {
+                intro_when = Some(Announce { lead: "Fifty a day, for three days".into(), say: format!("Day {} of 3", p.rule_day) });
+            }
             (format!("Decades {} to {}, {} prayers", d.start(), d.end(), (d.end() - d.start() + 1) as u32 * 10), round)
         }
         Devotion::Own => (String::new(), String::new()),
@@ -993,16 +1021,16 @@ pub fn build(setup: &Setup, ctx: &Context) -> Result<Plan> {
         prayer: None,
         bead: None,
         place: intro_place,
-        title: title.clone(),
+        title: intro_title,
         lines: intro_lines,
         show_lines: true,
         pip: None,
         label: None,
-        announce: None,
+        announce: intro_when,
         hint: None,
         count: format!("{total} prayers"),
         progress: 0.0,
-        center: Center { label: set_label.clone(), number: None, name: intro_name },
+        center: Center { label: intro_label, number: None, name: intro_name },
         picture: picture(&style, &mut warnings),
         colors: style.colors.palette(),
         picture_choice: style.picture.clone(),
@@ -1623,6 +1651,32 @@ mod tests {
         let p = plan(json!({ "rules": [{ "for": { "mystery": 1 }, "set": { "picture": { "file": "pictures/nowhere", "credit": "Someone" } } }] }));
         assert_eq!(p.warnings.len(), 1);
         assert!(p.scenes.iter().all(|s| s.picture.is_none()));
+    }
+
+    /// The opening title is the small picture a phone's gallery shows for the video.
+    #[test]
+    fn the_opening_title_says_what_it_is_and_when_to_pray_it() {
+        let intro = |doc: serde_json::Value| plan(doc).scenes[0].clone();
+        let when = |s: &Scene| s.announce.as_ref().map(|a| a.say.clone());
+        let s = intro(json!({ "name": "Glorious Rosary with Paintings", "prayers": { "mysteries": "glorious" } }));
+        assert_eq!(s.kind, SceneKind::Intro);
+        assert_eq!(s.title, "Glorious Mysteries");
+        assert_eq!(s.place, "The Holy Rosary");
+        assert_eq!(when(&s).as_deref(), Some("Wednesdays and Sundays"));
+        assert_eq!(s.center.name, "Glorious Rosary with Paintings");
+        // A setup with no name of its own: the days again, inside the loop.
+        let s = intro(json!({ "name": "Luminous Mysteries", "prayers": { "mysteries": "luminous" } }));
+        assert_eq!(s.title, "Luminous Mysteries");
+        assert_eq!(when(&s).as_deref(), Some("Thursdays"));
+        assert_eq!(s.center.name, "Prayed on Thursdays");
+        // The Rule of the Theotokos says which of its three days.
+        let s = intro(json!({ "prayers": { "devotion": "theotokos-rule", "ruleDay": 2 } }));
+        assert_eq!(s.title, "The Rule of the Theotokos");
+        assert_eq!(when(&s).as_deref(), Some("Day 2 of 3"));
+        // No day belongs to the Jesus Prayer, so none is shown.
+        let s = intro(json!({ "prayers": { "devotion": "jesus-prayer" } }));
+        assert_eq!(s.title, "The Jesus Prayer");
+        assert_eq!(when(&s), None);
     }
 
     #[test]

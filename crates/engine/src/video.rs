@@ -140,9 +140,9 @@ fn encode_one(ffmpeg: &Path, fps: u32, quality: u8, cur: &Path, prev: Option<&Pa
         graph = format!("{graph}[still];[{inputs}]{TO_YUV},trim=end_frame={n2},setpts=PTS-STARTPTS[move];[still][move]{join}");
     }
     let seconds = per(n);
-    if first {
-        graph.push_str(&format!(",fade=t=in:st=0:d={:.3}", seconds.min(0.8)));
-    }
+    // No fade up from black at the start. The very first frame is the opening
+    // title, whole, because a phone's gallery shows that frame as the video's
+    // small picture.
     if last {
         let d = seconds.min(1.0);
         graph.push_str(&format!(",fade=t=out:st={:.3}:d={d:.3}", seconds - d));

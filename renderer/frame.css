@@ -123,6 +123,9 @@
 .pvc-col .announce { border-left: calc(var(--t) * 8px) solid var(--brass); padding: calc(var(--t) * 4px) 0 calc(var(--t) * 6px) calc(var(--t) * 32px); display: grid; gap: calc(var(--t) * 10px); }
 .pvc-col .announce .small { font-size: calc(var(--t) * 40px); color: var(--muted); }
 .pvc-col .announce .say { font-family: var(--display); font-size: calc(var(--t) * 66px); line-height: 1.16; text-wrap: balance; }
+/* The opening title: the days to pray it on, big and in the marker color. */
+.pvc-col.opening .announce .small { font-size: calc(var(--t) * 46px); }
+.pvc-col.opening .announce .say { font-size: calc(var(--t) * 104px); line-height: 1.08; color: var(--brass); }
 .pvc-col .prayer { font-size: calc(var(--t) * 78px); line-height: 1.38; display: grid; gap: .1em; }
 .pvc-col .prayer span { display: block; padding-left: 1.1em; text-indent: -1.1em; }
 .pvc-col .prayer.follow span { opacity: .42; }

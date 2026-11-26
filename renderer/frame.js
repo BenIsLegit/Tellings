@@ -514,6 +514,8 @@
       where.textContent = sc.place;
       where.hidden = !sc.place;
       title.textContent = sc.title;
+      // The opening title: when to pray it is written big, to be read on a small picture of the video.
+      col.classList.toggle("opening", sc.kind === "intro");
       pips.textContent = "";
       pips.hidden = !sc.pip;
       if (sc.pip) {
